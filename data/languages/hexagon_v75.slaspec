@@ -1,0 +1,26 @@
+# ============================================================================
+# Qualcomm Hexagon V75 — SLEIGH specification
+#
+# V75 is the cDSP/aDSP shipped in Snapdragon 8 Gen 3 / 8 Gen 4. It adds:
+#   - Increased HMX throughput (wider accumulator tiles)
+#   - HVX-HMX bridge ops to reduce conversion overhead
+#   - Additional load/store hints and prefetchers
+#
+# Public references are thinner than V73; LLVM Target/Hexagon has partial
+# V75 definitions as of mid-2024 (HexagonInstrInfoV75.td if present, else
+# inferred from intrinsic names in clang/include/clang/Basic/BuiltinsHexagon*.def).
+# ============================================================================
+
+@include "hexagon_v73.slaspec"
+
+# Wider HMX accumulator op (placeholder).
+:mmpy^"(fp32_wide)" is iclass=0x2 & sub_op=0x6 & parse {
+    HmxMatMul();
+    emit_packet_end_if(parse);
+}
+
+# HVX-HMX bridge (placeholder — needed to feed HMX from HVX register file).
+:v_to_hmx is iclass=0x1 & sub_op=0xB & parse {
+    HvxVectorOp();
+    emit_packet_end_if(parse);
+}

@@ -1,0 +1,190 @@
+# ghidra-hexagon
+
+A Ghidra processor module for disassembling Qualcomm Hexagon DSP binaries —
+scalar core, HVX (Hexagon Vector eXtensions), and HMX (Hexagon Matrix
+eXtensions). Covers V66/V68/V69/V73/V75, the Snapdragon cDSP/aDSP family
+shipping from the late 2010s through the 8 Gen 4 era.
+
+**Status: scaffold with real instruction stubs.** Unlike pure-stub processor
+modules, this repo populates the SLEIGH spec with real Hexagon mnemonics
+(`add`, `sub`, `mpy`, `combine`, `memw`, `memh`, `memb`, predicated forms,
+`jumpr`, `allocframe`, `dealloc_return`, `loop0`, `loop1`, `pause`, `barrier`,
+`dcfetch`, `vmem`, `vshuff`, `vlut32`, `vrmpy`, `mmpy`, …) derived from the
+public Qualcomm V73 Programmer's Reference Manual and LLVM's
+`llvm/lib/Target/Hexagon/` tables. Encodings are partially specified;
+the build compiles, the slots disassemble, packet boundaries are annotated,
+but full operand modelling and packet-atomic register-write semantics are
+not yet there.
+
+| Generation | Variant ID              | Adds (vs. prior) | Status   |
+|------------|-------------------------|------------------|----------|
+| V66        | `Hexagon:LE:32:V66`     | scalar baseline + HVX 64B/128B | Stubs |
+| V68        | `Hexagon:LE:32:V68`     | HVX float (IEEE/half), permute ops | Stubs |
+| V69        | `Hexagon:LE:32:V69`     | HMX int matmul, vgather/vscatter polish | Stubs |
+| V73        | `Hexagon:LE:32:V73`     | HMX float (IEEE), bfloat conv | Stubs |
+| V75        | `Hexagon:LE:32:V75`     | wider HMX, HVX-HMX bridge | Stubs |
+
+## The VLIW problem (read this first)
+
+Hexagon's instruction stream is grouped into **packets** of 1–4 instructions
+that execute in parallel. Each 32-bit instruction word carries a two-bit
+**Parse field** at bits `[15:14]`:
+
+| Parse | Meaning |
+|-------|---------|
+| `00`  | Duplex (a compound 16+16 encoding) — also packet end |
+| `01`  | Not end of packet |
+| `10`  | Not end of packet |
+| `11`  | **End of packet** |
+
+Inside a packet, register writes commit **atomically at packet end** — so a
+slot that reads `R0` sees the value `R0` had before the packet started, even
+if another slot in the same packet writes `R0`.
+
+This is fundamentally incompatible with Ghidra's SLEIGH model, which assumes
+one instruction per address with sequential side effects. The well-known
+prior attempts all hit the same wall:
+
+- **[CUB3D/ghidra-hexagon-sleigh](https://github.com/CUB3D/ghidra-hexagon-sleigh)** —
+  current best-effort SLEIGH module; the closest thing to a working spec but
+  still wrestles with packet semantics and HVX modelling.
+- **[CUB3D/ghidra-plugin-hexagon-updated](https://github.com/CUB3D/ghidra-plugin-hexagon-updated)** —
+  older Java plugin approach (pre-SLEIGH-rewrite).
+- **[NeatMonster/Octogon](https://github.com/NeatMonster/Octogon)** —
+  abandoned; its README now redirects users to
+  [binja-hexagon](https://github.com/google/binja-hexagon), a Binary Ninja
+  plugin that gets the packet model right at the cost of being non-portable
+  to Ghidra.
+- **NSA Ghidra issue [#315](https://github.com/NationalSecurityAgency/ghidra/issues/315)** —
+  the canonical bug report documenting the structural mismatch.
+
+### How this module handles packets
+
+This is **another attempt**, with a layered strategy and no pretense that
+the packet story is solved:
+
+1. **SLEIGH decodes each 32-bit slot as a standalone instruction.** This
+   preserves listing addressability and lets the user step through code
+   one word at a time.
+2. **Every constructor emits `HexPacketStart` / `HexPacketEnd` pcodeops at
+   the appropriate boundaries.** The Parse bits are exposed in the token
+   table (`parse = (14,15)`) and consulted by a macro at the end of every
+   instruction.
+3. **`HexagonAnalyzer.java` walks the parse bits post-disassembly**, drops
+   bookmarks at packet starts and pre/post comments at packet ends, and
+   tags hardware-loop setup (`loop0`/`loop1`) with annotations identifying
+   `SA0/LC0` and `SA1/LC1`.
+4. **Packet-atomic register-write semantics are NOT modelled.** A future
+   revision could introduce shadow-register pcodeops or a packet-aware
+   lifter pass that rewrites the p-code AST so all writes commit at packet
+   end. Until then, the decompiler may produce slightly-incorrect output
+   for kernels that intentionally read pre-packet register values while
+   other slots clobber them — a small set of cases in practice, but real.
+
+This is the known weak point and the highest-leverage place for future
+work; treat it as an open invitation, not a solved problem.
+
+## ISA scope: scalar + HVX + HMX
+
+The module targets the **full Hexagon ISA**, not just the scalar core:
+
+- **Scalar.** R0-R31, P0-P3, full control register file (SA0/LC0/SA1/LC1,
+  USR, M0/M1, GP, CS0/CS1, ...), the documented C ABI.
+- **HVX.** V0-V31 (1024-bit vectors on V66+ "128B mode"), Q0-Q3 vector
+  predicates, the canonical vmem/vshuff/vlut/vrmpy/vf*/v*gather op groups,
+  HVX float (V68+), bfloat conversion (V73+).
+- **HMX.** Matrix tile accumulator/bias/weight/activation state, the mmpy
+  family (int8, int16, fp16, fp32) introduced over V69 → V73 → V75.
+
+Many HVX/HMX constructors lift to `HvxVectorOp()` / `HmxMatMul()` pcodeops
+rather than detailed p-code. This is deliberate — getting the mnemonic
+right and letting the user see the right packet of HVX activity is the
+short-term win; full lifting comes later.
+
+## What's here
+
+```
+ghidra-hexagon/
+├── data/languages/                  # SLEIGH module
+│   ├── hexagon.ldefs                # variant registry
+│   ├── hexagon.pspec                # processor spec (registers, PC, hwloop hints)
+│   ├── hexagon.cspec                # compiler spec (Hexagon ABI: R0-R5 args, R29=SP, ...)
+│   ├── hexagon_base.sinc            # shared address space, register file, pcodeops, parse-bit token
+│   ├── hexagon_v66.slaspec          # V66 scalar + HVX base constructors
+│   ├── hexagon_v68.slaspec          # adds HVX float / permute
+│   ├── hexagon_v69.slaspec          # adds HMX int matmul + vgather/vscatter
+│   ├── hexagon_v73.slaspec          # adds HMX float-IEEE + bfloat conv
+│   └── hexagon_v75.slaspec          # wider HMX, HVX-HMX bridge
+├── src/main/java/hexagon/
+│   ├── HexagonAnalyzer.java         # walks parse bits, annotates packets and hwloops
+│   └── HexagonLoader.java           # placeholder raw loader (TODO: EM_QDSP6 ELF detection)
+├── docs/                            # research notes, encoding tables (TBD)
+├── scripts/                         # helper scripts (TBD)
+├── tests/                           # SLEIGH compile tests (TBD)
+└── build.gradle, ghidra.gradle, settings.gradle, extension.properties
+```
+
+## Building
+
+Requires Java 21+ and Gradle 8.5+.
+
+```bash
+export GHIDRA_INSTALL_DIR=/path/to/ghidra_12.0.4_PUBLIC
+gradle buildExtension
+```
+
+This produces `dist/ghidra_<version>_ghidra-hexagon.zip`. Install via
+**File → Install Extensions** in Ghidra.
+
+### Verify SLEIGH compilation
+
+```bash
+$GHIDRA_INSTALL_DIR/support/sleigh -a data/languages
+```
+
+## Loading Hexagon binaries
+
+For now, import as **raw binary** and pick the appropriate
+`Hexagon:LE:32:V<rev>` language manually. Real Hexagon firmware is ELF with
+`e_machine = EM_QDSP6 = 164` — auto-detection is planned (see
+`HexagonLoader.java` TODOs). Snapdragon DSP `.so` and `.mbn` images sometimes
+wrap the ELF in a Qualcomm signing header that needs to be peeled first.
+
+## Canonical sources
+
+When adding instructions, prefer (in order):
+
+1. **LLVM `llvm/lib/Target/Hexagon/`** — `HexagonInstrInfo*.td`,
+   `HexagonInsts*.td`, `HexagonSubtarget.cpp`. Carries opcode encodings,
+   per-revision predicates, and intrinsic mappings. This is the canonical
+   reference because Qualcomm contributes upstream.
+2. **Qualcomm Hexagon V73 Programmer's Reference Manual** — the most complete
+   public PRM. Chapter 11 (scalar ISA), Chapter 12 (HMX), Chapter 13 (HVX).
+3. **clang `clang/include/clang/Basic/BuiltinsHexagon*.def`** — intrinsic
+   name → instruction mapping; useful for cross-referencing mnemonics
+   against the ISA tables.
+
+## How to extend
+
+1. Pick a real Hexagon mnemonic from LLVM `HexagonInstrInfo*.td`.
+2. Find its ICLASS / sub-opcode encoding in the `.td` (search for
+   `let Inst{31-28}` and similar pattern annotations).
+3. Add a constructor to the relevant `hexagon_v<N>.slaspec`. Use the
+   `iclass`, `sub_op`, `Rd`, `Rs`, `Rt`, `parse` token fields from
+   `hexagon_base.sinc` — extend the token if your op needs a field not
+   already declared.
+4. Re-run `sleigh -a data/languages` and confirm the spec compiles.
+5. If your op affects packet semantics (jumps, hwloop setup, predicates),
+   update `HexagonAnalyzer.java` to recognise it.
+
+## Related repositories
+
+- [ghidra-tpu](https://github.com/cwright7101/ghidra-tpu) — Google TPU (sibling, same scaffold style)
+- [ghidra-cuda](https://github.com/cwright7101/ghidra-cuda) — NVIDIA SASS
+- [ghidra-amdgpu](https://github.com/cwright7101/ghidra-amdgpu) — AMD RDNA/CDNA
+- [ghidra-intelgpu](https://github.com/cwright7101/ghidra-intelgpu) — Intel Gen9–Xe2
+- [ghidra-applegpu](https://github.com/cwright7101/ghidra-applegpu) — Apple AGX
+
+## License
+
+AGPL-3.0-or-later. Copyright (c) 2026 Christopher Wright.

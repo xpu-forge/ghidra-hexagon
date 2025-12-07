@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<processor_spec>
+
+  <programcounter register="pc"/>
+
+  <context_data>
+    <tracked_set space="ram">
+      <set name="contextreg" val="0"/>
+    </tracked_set>
+  </context_data>
+
+  <register_data>
+    <!-- Hardware loop control (LC0/LC1, SA0/SA1) drives the hwloop analyzer. -->
+    <register name="pc"  group="Special"/>
+    <register name="sa0" group="HwLoop"/>
+    <register name="lc0" group="HwLoop"/>
+    <register name="sa1" group="HwLoop"/>
+    <register name="lc1" group="HwLoop"/>
+    <register name="usr" group="Special"/>
+    <register name="gp"  group="Special"/>
+    <register name="m0"  group="Modifier"/>
+    <register name="m1"  group="Modifier"/>
+
+    <!-- Predicate registers (P0-P3) are 8-bit lane masks used by HVX. -->
+    <register name="p0"  group="Predicate"/>
+    <register name="p1"  group="Predicate"/>
+    <register name="p2"  group="Predicate"/>
+    <register name="p3"  group="Predicate"/>
+
+    <!-- Stack/frame pointer convention from the Hexagon ABI: R29=SP, R30=FP,
+         R31=LR, R28=GP-relative scratch. -->
+    <register name="r29" group="SP" alias="sp"/>
+    <register name="r30" group="FP" alias="fp"/>
+    <register name="r31" group="LR" alias="lr"/>
+  </register_data>
+
+</processor_spec>

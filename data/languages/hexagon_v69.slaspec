@@ -1,0 +1,47 @@
+# ============================================================================
+# Qualcomm Hexagon V69 — SLEIGH specification
+#
+# V69 introduces:
+#   - HMX integer matrix-multiply (the mmpy family) at production scale
+#   - Expanded HVX gather/scatter (vgather/vscatter polish)
+#   - New activation/weight loads for HMX (mxmem, vmpa for HMX feed)
+#
+# Sources: LLVM Target/Hexagon HexagonInstrInfoV69.td (HMX intrinsics start
+# appearing here); Qualcomm V73 PRM, Chapter 12 (HMX).
+# ============================================================================
+
+@include "hexagon_v68.slaspec"
+
+# ----------------------------------------------------------------------------
+# HMX matrix-multiply. mmpy is the cornerstone — fused matmul over the tile.
+# Real encoding has a rich operand set (accumulator-bank, weight-bank,
+# activation-bank, multiplication mode, output saturation flags). Modeled
+# here as a single pcodeop emission; downstream decompiler views matmul
+# kernels as opaque calls until the operand model is fleshed out.
+# ----------------------------------------------------------------------------
+:mmpy^"(int8)" is iclass=0x2 & sub_op=0x0 & parse {
+    HmxMatMul();
+    emit_packet_end_if(parse);
+}
+
+:mmpy^"(int16)" is iclass=0x2 & sub_op=0x1 & parse {
+    HmxMatMul();
+    emit_packet_end_if(parse);
+}
+
+# mxmem — HMX tile memory transfer (load/store weights or activations).
+:mxmem is iclass=0x2 & sub_op=0x2 & parse {
+    HmxMatMul();
+    emit_packet_end_if(parse);
+}
+
+# HVX gather/scatter (polished on V69).
+:vgather is iclass=0x1 & sub_op=0x8 & parse {
+    HvxVectorOp();
+    emit_packet_end_if(parse);
+}
+
+:vscatter is iclass=0x1 & sub_op=0x9 & parse {
+    HvxVectorOp();
+    emit_packet_end_if(parse);
+}

@@ -1,0 +1,31 @@
+# ============================================================================
+# Qualcomm Hexagon V73 — SLEIGH specification
+#
+# V73 introduces:
+#   - HMX float (IEEE-754) — first generation with full FP matrix support
+#   - Additional HVX permute/conversion ops to feed HMX float pipelines
+#
+# V73 is the cDSP found in Snapdragon 8 Gen 2 / 8 Gen 3.
+#
+# Sources: LLVM Target/Hexagon HexagonInstrInfoV73.td; Qualcomm Hexagon V73
+# Programmer's Reference Manual (the most complete public PRM).
+# ============================================================================
+
+@include "hexagon_v69.slaspec"
+
+# HMX floating-point matrix-multiply.
+:mmpy^"(fp16)" is iclass=0x2 & sub_op=0x4 & parse {
+    HmxMatMul();
+    emit_packet_end_if(parse);
+}
+
+:mmpy^"(fp32)" is iclass=0x2 & sub_op=0x5 & parse {
+    HmxMatMul();
+    emit_packet_end_if(parse);
+}
+
+# HVX bfloat conversion (V73+ feeds HMX float).
+:vcvt_bf is iclass=0x1 & sub_op=0xA & parse {
+    HvxVectorOp();
+    emit_packet_end_if(parse);
+}

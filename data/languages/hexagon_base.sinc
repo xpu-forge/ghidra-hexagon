@@ -1,0 +1,220 @@
+# ============================================================================
+# Qualcomm Hexagon — Base Sleigh definitions (shared across V66/V68/V69/V73/V75)
+#
+# Status: SCAFFOLD with real-mnemonic stubs. The instruction tables here are
+# derived from the public Qualcomm Hexagon V73 Programmer's Reference Manual
+# and from LLVM's `llvm/lib/Target/Hexagon/HexagonInsts*.td` definitions
+# (canonical source for opcode encodings). Per-generation slaspecs include
+# this file and add the constructors introduced at their revision.
+#
+# The hard architectural fact this module has to wrestle with:
+#
+#   *** Hexagon is a VLIW DSP that groups 1-4 instructions into "packets". ***
+#
+# Each 32-bit instruction encodes a two-bit "Parse" field at bits [15:14] of
+# its little-endian word. The Parse bits delimit packets:
+#
+#     PP=00  duplex (compound 16+16, last in packet)
+#     PP=01  not end of packet
+#     PP=10  not end of packet
+#     PP=11  end of packet
+#
+# Within a packet, instructions execute in parallel; register writes are
+# committed atomically at the end of the packet (so reading R0 inside a
+# packet sees the OLD value even if another slot writes it). This is
+# fundamentally at odds with Ghidra's one-instruction-per-address SLEIGH
+# model — see NSA ghidra issue #315 and the prior art notes in README.md.
+#
+# This module's pragmatic strategy:
+#
+#   1. Decode each 32-bit slot as its own SLEIGH instruction (preserving
+#      addressability and the bookmark/comment model).
+#   2. Emit pcodeops `HexPacketStart` / `HexPacketEnd` at packet boundaries
+#      so the analyzer (HexagonAnalyzer.java) can reassemble packets after
+#      disassembly, place bookmarks, and re-order side-effects where it
+#      matters for decompilation accuracy.
+#   3. Treat parse=00 (duplex) specially in per-generation slaspecs.
+#
+# TODO: real packet-atomic register-write semantics are NOT modeled. A future
+# rev could introduce shadow-register pcodeops or a packet-aware lifter pass.
+# ============================================================================
+
+# ----------------------------------------------------------------------------
+# Endianness / alignment
+# ----------------------------------------------------------------------------
+define endian=little;
+define alignment=4;
+
+# ----------------------------------------------------------------------------
+# Address space — Hexagon is a flat 32-bit virtual space.
+# ----------------------------------------------------------------------------
+define space ram      type=ram_space      size=4 default;
+define space register type=register_space size=4;
+
+# ----------------------------------------------------------------------------
+# General-purpose registers R0..R31.
+# Even/odd pairs (R1:R0, R3:R2, ...) hold 64-bit values; defined as overlays
+# at the same offsets so SLEIGH can reference Rdd = R(d+1):Rd.
+# ----------------------------------------------------------------------------
+define register offset=0x0000 size=4 [
+    r0  r1  r2  r3  r4  r5  r6  r7
+    r8  r9  r10 r11 r12 r13 r14 r15
+    r16 r17 r18 r19 r20 r21 r22 r23
+    r24 r25 r26 r27 r28 r29 r30 r31
+];
+
+# 64-bit register pairs (LE: low half at lower offset).
+define register offset=0x0000 size=8 [
+    r1_r0   r3_r2   r5_r4   r7_r6
+    r9_r8   r11_r10 r13_r12 r15_r14
+    r17_r16 r19_r18 r21_r20 r23_r22
+    r25_r24 r27_r26 r29_r28 r31_r30
+];
+
+# ABI aliases.
+define register offset=0x0074 size=4 [ sp ];   # = r29
+define register offset=0x0078 size=4 [ fp ];   # = r30
+define register offset=0x007C size=4 [ lr ];   # = r31
+
+# ----------------------------------------------------------------------------
+# Control registers C0..C31. Notable mappings (per V73 PRM, section 2.6):
+#   C0  = SA0   (Hardware loop 0 start address)
+#   C1  = LC0   (Hardware loop 0 count)
+#   C2  = SA1   (Hardware loop 1 start address)
+#   C3  = LC1   (Hardware loop 1 count)
+#   C4  = P3:0  (Predicate aggregate)
+#   C5  = unused (reserved)
+#   C6  = M0    (Modifier 0)
+#   C7  = M1    (Modifier 1)
+#   C8  = USR   (User status register)
+#   C9  = PC
+#   C10 = UGP   (User general pointer)
+#   C11 = GP    (Global pointer, GP-relative addressing base)
+#   C12 = CS0   (Circular-buffer start 0)
+#   C13 = CS1   (Circular-buffer start 1)
+#   C14 = UPCYCLELO / C15 = UPCYCLEHI (cycle counter)
+#   C16 = FRAMELIMIT, C17 = FRAMEKEY
+#   C18 = PKTCOUNTLO, C19 = PKTCOUNTHI
+#   C30 = UTIMERLO, C31 = UTIMERHI
+# ----------------------------------------------------------------------------
+define register offset=0x0100 size=4 [
+    sa0       lc0       sa1       lc1
+    p3_0      c5_resv   m0        m1
+    usr       pc        ugp       gp
+    cs0       cs1       upcyclelo upcyclehi
+    framelimit framekey pktcountlo pktcounthi
+    c20_resv  c21_resv  c22_resv  c23_resv
+    c24_resv  c25_resv  c26_resv  c27_resv
+    c28_resv  c29_resv  utimerlo  utimerhi
+];
+
+# ----------------------------------------------------------------------------
+# Predicate registers P0..P3 (each 8-bit, used as HVX lane masks and scalar
+# conditional-execution flags).
+# ----------------------------------------------------------------------------
+define register offset=0x0200 size=1 [
+    p0 p1 p2 p3
+];
+
+# ----------------------------------------------------------------------------
+# HVX vector registers V0..V31 — 128 bytes each on V66+ (1024-bit vector).
+# V60/V62 also have a 64B (512-bit) mode; we model the 128B mode as canonical.
+# Q0..Q3 are vector predicates (128-bit, one bit per byte lane).
+# ----------------------------------------------------------------------------
+define register offset=0x1000 size=128 [
+    v0  v1  v2  v3  v4  v5  v6  v7
+    v8  v9  v10 v11 v12 v13 v14 v15
+    v16 v17 v18 v19 v20 v21 v22 v23
+    v24 v25 v26 v27 v28 v29 v30 v31
+];
+
+# Paired HVX vectors (Vdd = V(d+1):Vd) — 256 bytes.
+define register offset=0x1000 size=256 [
+    v1_v0   v3_v2   v5_v4   v7_v6
+    v9_v8   v11_v10 v13_v12 v15_v14
+    v17_v16 v19_v18 v21_v20 v23_v22
+    v25_v24 v27_v26 v29_v28 v31_v30
+];
+
+# HVX vector predicates Q0..Q3 (128-bit lane masks).
+define register offset=0x2000 size=16 [
+    q0 q1 q2 q3
+];
+
+# ----------------------------------------------------------------------------
+# HMX (Hexagon Matrix eXtensions) state. The HMX tile holds matrix accumulators
+# and weight/activation arrays. Public docs (V69+ PRM, mmpy/mxmem instructions)
+# define accumulator banks and bias state; model the architectural names.
+# ----------------------------------------------------------------------------
+define register offset=0x3000 size=2048 [
+    hmx_acc     # tile accumulator state (multiple sub-banks; size approximate)
+    hmx_bias    # bias state
+    hmx_weight  # weight tile buffer
+    hmx_act     # activation tile buffer
+];
+
+# ----------------------------------------------------------------------------
+# Context register (SLEIGH context). Bits track the position of the current
+# instruction within a packet so analyzer passes can reconstruct boundaries
+# even when disassembly reaches mid-packet from a fallthrough.
+# ----------------------------------------------------------------------------
+define register offset=0x4000 size=4 contextreg;
+
+define context contextreg
+    pktpos=(0,1)   noflow     # 0=first-in-packet, 1/2=middle, 3=end
+    isHvx=(2,2)    noflow     # set by analyzer for HVX-bearing packets
+;
+
+# ----------------------------------------------------------------------------
+# Pcodeops representing semantics not yet (or never cleanly) modeled inline.
+# ----------------------------------------------------------------------------
+define pcodeop HexPacketStart;     # emitted at first slot of a VLIW packet
+define pcodeop HexPacketEnd;       # emitted at PP=11 (or duplex) slot
+define pcodeop HvxVectorOp;        # opaque HVX op (when a real lift isn't done)
+define pcodeop HmxMatMul;          # HMX matrix-multiply tile op (mmpy family)
+define pcodeop LoopSetup;          # loop0/loop1 setup (SA0/LC0 or SA1/LC1)
+define pcodeop LoopEnd;            # endloop0 / endloop1
+define pcodeop DcFetch;            # dcfetch — data-cache prefetch
+define pcodeop Barrier;            # barrier / syncht — memory barrier
+define pcodeop Pause;              # pause N — low-power hint
+define pcodeop AllocFrame;         # allocframe — stack frame allocation
+define pcodeop DeallocReturn;      # dealloc_return — stack frame teardown + jumpr LR
+define pcodeop Trap;               # trap0 / trap1 — system call / debug
+
+# ----------------------------------------------------------------------------
+# Shared token: every Hexagon instruction is a 32-bit little-endian word.
+# Parse bits at [15:14] delimit packets.
+#
+#   PP = 11  end-of-packet
+#   PP = 10  not-end (slot continues)
+#   PP = 01  not-end (slot continues)
+#   PP = 00  duplex (the encoding is a compound 16-bit + 16-bit, last in packet)
+# ----------------------------------------------------------------------------
+define token instr(32)
+    op_hi    = (28,31)    # primary opcode group (ICLASS)
+    iclass   = (28,31)    # alias for op_hi
+    op_mid   = (22,27)
+    parse    = (14,15)    # PP field
+    Rd       = (0,4)
+    Rs       = (16,20)
+    Rt       = (8,12)
+    Rx       = (0,4)
+    Pu2      = (9,10)
+    Pv2      = (5,6)
+    imm5     = (0,4)
+    imm8     = (5,12)
+    imm16    = (5,20)
+    sub_op   = (21,22)
+;
+
+# Convenience attach: print operand names for the canonical register tables.
+attach variables [ Rd Rs Rt Rx ] [
+    r0  r1  r2  r3  r4  r5  r6  r7
+    r8  r9  r10 r11 r12 r13 r14 r15
+    r16 r17 r18 r19 r20 r21 r22 r23
+    r24 r25 r26 r27 r28 r29 r30 r31
+];
+
+attach variables [ Pu2 Pv2 ] [
+    p0 p1 p2 p3
+];

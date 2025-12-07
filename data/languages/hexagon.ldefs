@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<language_definitions>
+
+  <!--
+    Qualcomm Hexagon language variants.
+
+    Hexagon is a 32-bit little-endian VLIW DSP. Major architectural revisions
+    are denoted V<N>; we register entries for the V6x/V7x family that has
+    public LLVM support and is found in modern Snapdragon cDSP/aDSP firmware.
+
+    Capability summary by generation (publicly documented in the Qualcomm
+    Hexagon V73/V75/V79 Programmer's Reference Manuals and the LLVM
+    Target/Hexagon HexagonSubtarget tables):
+
+      V66 — baseline modern scalar; HVX 64B/128B optional
+      V68 — HVX float, HVX-IEEE, new permute ops
+      V69 — wider HMX integer matrix, new HVX gather/scatter polish
+      V73 — HMX float-IEEE support
+      V75 — additional HMX/HVX throughput, Snapdragon 8 Gen 3 / 8 Gen 4 era
+
+    SLEIGH does not natively model the Hexagon VLIW packet (1-4 instructions
+    delimited by Parse bits at [15:14] of every 32-bit slot). The variants
+    below all share a packet-aware base; per-generation slaspecs add the
+    instructions introduced at that revision.
+  -->
+
+  <language processor="Hexagon"
+           endian="little"
+           size="32"
+           variant="V66"
+           version="0.1"
+           slafile="hexagon_v66.sla"
+           processorspec="hexagon.pspec"
+           id="Hexagon:LE:32:V66">
+    <description>Qualcomm Hexagon V66 (scalar core + optional HVX 64B/128B)</description>
+    <compiler name="default" spec="hexagon.cspec" id="default"/>
+  </language>
+
+  <language processor="Hexagon"
+           endian="little"
+           size="32"
+           variant="V68"
+           version="0.1"
+           slafile="hexagon_v68.sla"
+           processorspec="hexagon.pspec"
+           id="Hexagon:LE:32:V68">
+    <description>Qualcomm Hexagon V68 (HVX float, HVX-IEEE, permute extensions)</description>
+    <compiler name="default" spec="hexagon.cspec" id="default"/>
+  </language>
+
+  <language processor="Hexagon"
+           endian="little"
+           size="32"
+           variant="V69"
+           version="0.1"
+           slafile="hexagon_v69.sla"
+           processorspec="hexagon.pspec"
+           id="Hexagon:LE:32:V69">
+    <description>Qualcomm Hexagon V69 (HMX integer matrix, expanded gather/scatter)</description>
+    <compiler name="default" spec="hexagon.cspec" id="default"/>
+  </language>
+
+  <language processor="Hexagon"
+           endian="little"
+           size="32"
+           variant="V73"
+           version="0.1"
+           slafile="hexagon_v73.sla"
+           processorspec="hexagon.pspec"
+           id="Hexagon:LE:32:V73">
+    <description>Qualcomm Hexagon V73 (HMX float-IEEE, Snapdragon 8 Gen 2 / 8 Gen 3 era cDSP)</description>
+    <compiler name="default" spec="hexagon.cspec" id="default"/>
+  </language>
+
+  <language processor="Hexagon"
+           endian="little"
+           size="32"
+           variant="V75"
+           version="0.1"
+           slafile="hexagon_v75.sla"
+           processorspec="hexagon.pspec"
+           id="Hexagon:LE:32:V75">
+    <description>Qualcomm Hexagon V75 (additional HMX/HVX throughput, Snapdragon 8 Gen 3 / 8 Gen 4 cDSP)</description>
+    <compiler name="default" spec="hexagon.cspec" id="default"/>
+  </language>
+
+</language_definitions>
