@@ -1,39 +1,39 @@
 # ============================================================================
-# Qualcomm Hexagon V68 — SLEIGH specification
+# Qualcomm Hexagon V68 -- SLEIGH specification
 #
-# V68 introduces:
-#   - HVX float (IEEE-754 single + half-precision) — vfmpy, vfadd, vfsub, ...
+# V68 adds:
+#   - HVX float (IEEE-754 single + half-precision) -- vfmpy, vfadd, vfsub, ...
 #   - HVX-IEEE NaN-handling refinements
 #   - Expanded permute/shuffle ops (vshuffe/vshuffo, vlut16, etc.)
 #
-# Inherits all V66 constructors via include. New ops below.
+# Inherits everything from V66 via @include and adds HVX-float constructors.
 # Sources: LLVM Target/Hexagon HexagonInstrInfoV68.td, Qualcomm V73 PRM.
 # ============================================================================
 
 @include "hexagon_v66.slaspec"
 
 # ----------------------------------------------------------------------------
-# HVX float ops. iclass=0x1 + sub_op=0x4..0x7 reserved for floating-point
-# vector arithmetic on V68+. TODO: bind to real V-register operands once the
-# operand-attach for V0..V31 in hexagon_base.sinc is finalized.
+# HVX float ops -- iclass=0x1, op_alu_func=0x4..0x7.
+# Constructors lift to HvxVectorOp() pcodeop; V0..V31 attach is M3 work.
 # ----------------------------------------------------------------------------
-:vfadd is iclass=0x1 & sub_op=0x4 & parse {
+
+:"vfadd" is iclass=0x1 & op_alu_form=0 & op_alu_func=4 & parse {
     HvxVectorOp();
     emit_packet_end_if(parse);
 }
 
-:vfsub is iclass=0x1 & sub_op=0x5 & parse {
+:"vfsub" is iclass=0x1 & op_alu_form=0 & op_alu_func=5 & parse {
     HvxVectorOp();
     emit_packet_end_if(parse);
 }
 
-:vfmpy is iclass=0x1 & sub_op=0x6 & parse {
+:"vfmpy" is iclass=0x1 & op_alu_form=0 & op_alu_func=6 & parse {
     HvxVectorOp();
     emit_packet_end_if(parse);
 }
 
-# vlut16 (half-precision LUT) — new on V68.
-:vlut16 is iclass=0x1 & sub_op=0x7 & parse {
+# vlut16 (half-precision LUT) -- new on V68.
+:"vlut16" is iclass=0x1 & op_alu_form=0 & op_alu_func=7 & parse {
     HvxVectorOp();
     emit_packet_end_if(parse);
 }

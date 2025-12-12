@@ -1,0 +1,34 @@
+# ============================================================================
+# Hexagon Vector Extensions (HVX) -- scaffold constructors.
+#
+# HVX lives in ICLASS=0x1 of the Hexagon scalar encoding. Real HVX instructions
+# add an extension prefix word in some packets and use the V0..V31 register
+# file. Modeling the full HVX V-register operand attach is M3 work; for now
+# every HVX op lifts to the HvxVectorOp() pcodeop so the listing shows the
+# correct mnemonic and downstream analysis can flag the slot as HVX.
+#
+# Sub-opcode allocation (this scaffold's encoding scheme, not real):
+#   0x0 vmem        0x1 vshuff      0x2 vlut32     0x3 vrmpy
+#   0x4 vfadd*      0x5 vfsub*      0x6 vfmpy*     0x7 vlut16*  (* = V68+)
+#   0x8 vgather*    0x9 vscatter*   0xA vcvt_bf*   0xB v_to_hmx* (* = V69/V73/V75)
+# ============================================================================
+
+:"vmem" is iclass=0x1 & op_alu_form=0 & op_alu_func=0 & parse {
+    HvxVectorOp();
+    emit_packet_end_if(parse);
+}
+
+:"vshuff" is iclass=0x1 & op_alu_form=0 & op_alu_func=1 & parse {
+    HvxVectorOp();
+    emit_packet_end_if(parse);
+}
+
+:"vlut32" is iclass=0x1 & op_alu_form=0 & op_alu_func=2 & parse {
+    HvxVectorOp();
+    emit_packet_end_if(parse);
+}
+
+:"vrmpy" is iclass=0x1 & op_alu_form=0 & op_alu_func=3 & parse {
+    HvxVectorOp();
+    emit_packet_end_if(parse);
+}

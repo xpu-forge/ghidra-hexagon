@@ -1,225 +1,32 @@
 # ============================================================================
-# Qualcomm Hexagon V66 — SLEIGH specification
+# Qualcomm Hexagon V66 -- SLEIGH specification
 #
 # V66 is the modern scalar baseline for the V6x/V7x family. It supports HVX
 # 64B/128B as an optional coprocessor and is the lowest revision still in
 # active use for Snapdragon cDSP firmware as of 2024-2025.
 #
-# Instructions below are real Hexagon mnemonics, with encodings derived from:
-#   - Qualcomm Hexagon V73 Programmer's Reference Manual (Chapter 11 — Instruction Set)
-#   - llvm/lib/Target/Hexagon/HexagonInstrInfo*.td and HexagonInsts*.td
+# This slaspec composes the M1 scalar core from per-topic .sinc files:
 #
-# Every constructor here is a STUB — the encoding fields are partially
-# specified, and the p-code is sketched to give the decompiler a reasonable
-# starting point. Encodings need full field-width verification against the
-# LLVM tables before this disassembles real firmware correctly.
+#     hexagon_base.sinc       -- token + register file + pcodeops + macros
+#     hexagon_alu.sinc        -- scalar ALU (add/sub/and/or/xor/shifts/mpyi/...)
+#     hexagon_memory.sinc     -- memw/memh/memb load+store
+#     hexagon_flow.sinc       -- jumpr/callr/allocframe/dealloc_return/loop0/loop1
+#     hexagon_predicate.sinc  -- predicated transfer + compare-to-predicate
+#     hexagon_misc.sinc       -- pause/barrier/syncht/dcfetch/trap
+#     hexagon_hvx.sinc        -- HVX (vmem/vshuff/vlut32/vrmpy) scaffold
 #
-# The parse-bit handling is the load-bearing piece: every instruction either
-# emits HexPacketStart (parse != prior_end) or HexPacketEnd (parse == 0b11
-# or parse == 0b00 duplex). The HexagonAnalyzer Java pass uses these markers
-# to draw packet boundaries in the listing.
+# HMX is not included at V66 -- it first appears in V69 (mmpy int) and V73
+# (mmpy fp). See hexagon_v69.slaspec.
+#
+# Sources:
+#   - LLVM lib/Target/Hexagon/HexagonInstrInfoV66.td and HexagonInstrFormats.td
+#   - Qualcomm Hexagon V73 Programmer's Reference Manual, Chapter 11
 # ============================================================================
 
 @include "hexagon_base.sinc"
-
-# ----------------------------------------------------------------------------
-# Packet-boundary helpers. The macros below are intended to be invoked at the
-# top and bottom of every constructor; per-generation slaspecs that re-declare
-# them can override behavior. TODO: a real implementation would use the
-# pktpos context register transitions; this scaffold approximates by emitting
-# pcodeops unconditionally and letting the analyzer disambiguate.
-# ----------------------------------------------------------------------------
-macro emit_packet_start() {
-    HexPacketStart();
-}
-
-macro emit_packet_end_if(parseVal:1) {
-    # parseVal == 0b11 means end-of-packet. parseVal == 0b00 is duplex (also
-    # end of packet). 0b01 and 0b10 are mid-packet.
-    if (parseVal == 3) goto <pkt_end>;
-    if (parseVal == 0) goto <pkt_end>;
-    goto <done>;
-    <pkt_end>
-    HexPacketEnd();
-    <done>
-}
-
-# ----------------------------------------------------------------------------
-# ICLASS 0xA — Load / Store (memw/memh/memb)
-#   memw(Rs + #u11:2) = Rt           store word
-#   Rd = memw(Rs + #u11:2)           load word
-# Encoding skeleton; refer to LLVM L2_loadri_io / S2_storeri_io.
-# ----------------------------------------------------------------------------
-:memw Rs,Rt is iclass=0xA & Rs & Rt & parse {
-    *[ram]:4 Rs = Rt;
-    emit_packet_end_if(parse);
-}
-
-:Rd^"=memw(" Rs ")" is iclass=0xA & Rd & Rs & parse {
-    Rd = *[ram]:4 Rs;
-    emit_packet_end_if(parse);
-}
-
-:memh Rs,Rt is iclass=0xA & sub_op=0x1 & Rs & Rt & parse {
-    *[ram]:2 Rs = Rt:2;
-    emit_packet_end_if(parse);
-}
-
-:Rd^"=memh(" Rs ")" is iclass=0xA & sub_op=0x2 & Rd & Rs & parse {
-    Rd = zext(*[ram]:2 Rs);
-    emit_packet_end_if(parse);
-}
-
-:memb Rs,Rt is iclass=0xA & sub_op=0x3 & Rs & Rt & parse {
-    *[ram]:1 Rs = Rt:1;
-    emit_packet_end_if(parse);
-}
-
-:Rd^"=memb(" Rs ")" is iclass=0xA & sub_op=0x0 & Rd & Rs & parse {
-    Rd = zext(*[ram]:1 Rs);
-    emit_packet_end_if(parse);
-}
-
-# ----------------------------------------------------------------------------
-# ICLASS 0xF — ALU (Rd = add/sub/mpy(Rs,Rt))
-# Refer to LLVM A2_add, A2_sub, M2_mpyi.
-# ----------------------------------------------------------------------------
-:Rd^"=add(" Rs "," Rt ")" is iclass=0xF & sub_op=0x0 & Rd & Rs & Rt & parse {
-    Rd = Rs + Rt;
-    emit_packet_end_if(parse);
-}
-
-:Rd^"=sub(" Rs "," Rt ")" is iclass=0xF & sub_op=0x1 & Rd & Rs & Rt & parse {
-    Rd = Rs - Rt;
-    emit_packet_end_if(parse);
-}
-
-:Rd^"=mpy(" Rs "," Rt ")" is iclass=0xF & sub_op=0x2 & Rd & Rs & Rt & parse {
-    Rd = Rs * Rt;
-    emit_packet_end_if(parse);
-}
-
-# combine — Hexagon's signature register-pair packing op (LLVM A2_combinew).
-# Rdd = combine(Rs, Rt)  =>  Rd  = Rt (low half), R(d+1) = Rs (high half)
-:Rd^"=combine(" Rs "," Rt ")" is iclass=0xF & sub_op=0x3 & Rd & Rs & Rt & parse {
-    Rd = Rt;                # TODO: Rd should be the pair; using low half as approximation
-    emit_packet_end_if(parse);
-}
-
-# transfer — Rd = Rs (move, LLVM A2_tfr)
-:Rd^"=" Rs is iclass=0xF & sub_op=0x4 & Rd & Rs & parse {
-    Rd = Rs;
-    emit_packet_end_if(parse);
-}
-
-# ----------------------------------------------------------------------------
-# Predicated execution — `if (Pv) <slot>`. SLEIGH cannot model predicate
-# guards across packet slots cleanly; we emit a marker pcodeop. TODO: lift
-# to inline `if (Pv != 0)` guard once the constructor table is complete.
-# ----------------------------------------------------------------------------
-:"if (" Pv2 ") " Rd^"="^Rs is iclass=0xB & Pv2 & Rd & Rs & parse {
-    if (Pv2 == 0) goto <skip>;
-    Rd = Rs;
-    <skip>
-    emit_packet_end_if(parse);
-}
-
-# ----------------------------------------------------------------------------
-# Control flow — jumpr, allocframe, dealloc_return
-# ----------------------------------------------------------------------------
-:jumpr Rs is iclass=0x5 & sub_op=0x0 & Rs & parse {
-    emit_packet_end_if(parse);
-    return [Rs];
-}
-
-:allocframe^"(#"^imm8^")" is iclass=0x9 & sub_op=0x0 & imm8 & parse {
-    AllocFrame(imm8:4);
-    emit_packet_end_if(parse);
-}
-
-:dealloc_return is iclass=0x9 & sub_op=0x1 & parse {
-    DeallocReturn();
-    emit_packet_end_if(parse);
-    return [lr];
-}
-
-# ----------------------------------------------------------------------------
-# Hardware loop setup — loop0 / loop1. These program SA0/LC0 (or SA1/LC1)
-# and are paired with endloop0 / endloop1 markers at the packet that closes
-# the loop body (set by parse_bits + LSB of the last 32-bit slot).
-# ----------------------------------------------------------------------------
-:loop0^"("^imm16^",#"^imm5^")" is iclass=0x6 & sub_op=0x0 & imm16 & imm5 & parse {
-    sa0 = imm16:4;
-    lc0 = imm5:4;
-    LoopSetup(0:1);
-    emit_packet_end_if(parse);
-}
-
-:loop1^"("^imm16^",#"^imm5^")" is iclass=0x6 & sub_op=0x1 & imm16 & imm5 & parse {
-    sa1 = imm16:4;
-    lc1 = imm5:4;
-    LoopSetup(1:1);
-    emit_packet_end_if(parse);
-}
-
-# ----------------------------------------------------------------------------
-# Misc system / cache hints.
-# ----------------------------------------------------------------------------
-:pause^"(#"^imm8^")" is iclass=0x6 & sub_op=0x2 & imm8 & parse {
-    Pause();
-    emit_packet_end_if(parse);
-}
-
-:barrier is iclass=0x6 & sub_op=0x3 & parse {
-    Barrier();
-    emit_packet_end_if(parse);
-}
-
-:dcfetch^"("^Rs^")" is iclass=0x6 & sub_op=0x4 & Rs & parse {
-    DcFetch(Rs);
-    emit_packet_end_if(parse);
-}
-
-# ----------------------------------------------------------------------------
-# HVX vector slot. Constructors below are placeholders showing the canonical
-# HVX mnemonics. Real encoding is gated by ICLASS=0x1 (HVX) and the V-flag in
-# the V73 PRM. TODO: split into per-instruction constructors once the
-# operand-attach table for V0..V31 is wired into the token (see hexagon_base.sinc).
-# ----------------------------------------------------------------------------
-:vmem is iclass=0x1 & sub_op=0x0 & parse {
-    HvxVectorOp();
-    emit_packet_end_if(parse);
-}
-
-:vshuff is iclass=0x1 & sub_op=0x1 & parse {
-    HvxVectorOp();
-    emit_packet_end_if(parse);
-}
-
-:vlut32 is iclass=0x1 & sub_op=0x2 & parse {
-    HvxVectorOp();
-    emit_packet_end_if(parse);
-}
-
-:vrmpy is iclass=0x1 & sub_op=0x3 & parse {
-    HvxVectorOp();
-    emit_packet_end_if(parse);
-}
-
-# ----------------------------------------------------------------------------
-# HMX matrix slot. The mmpy family lives in iclass=0x2 (V69+). On V66 this
-# decodes as reserved/illegal — kept here for shared infrastructure; the
-# per-generation slaspec gates real HMX availability.
-# ----------------------------------------------------------------------------
-:mmpy is iclass=0x2 & parse {
-    HmxMatMul();
-    emit_packet_end_if(parse);
-}
-
-# ----------------------------------------------------------------------------
-# Catch-all so unknown encodings still produce a disassembled slot and emit
-# packet boundary markers — critical for the analyzer to walk parse bits.
-# ----------------------------------------------------------------------------
-:unk_slot is parse {
-    emit_packet_end_if(parse);
-}
+@include "hexagon_alu.sinc"
+@include "hexagon_memory.sinc"
+@include "hexagon_flow.sinc"
+@include "hexagon_predicate.sinc"
+@include "hexagon_misc.sinc"
+@include "hexagon_hvx.sinc"

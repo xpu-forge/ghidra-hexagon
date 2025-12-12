@@ -1,0 +1,58 @@
+# ============================================================================
+# Hexagon scalar memory ops (load/store, word/half/byte).
+#
+# ICLASS=0xA -- L2/S2 family (LLVM HexagonInstrInfoV66.td).
+#   L2_loadri_io  Rd = memw(Rs + #u11:2)
+#   L2_loadrh_io  Rd = memh(Rs + #u11:1)
+#   L2_loadrb_io  Rd = memb(Rs + #u11:0)
+#   S2_storeri_io memw(Rs + #u11:2) = Rt
+#   S2_storerh_io memh(Rs + #u11:1) = Rt
+#   S2_storerb_io memb(Rs + #u11:0) = Rt
+#
+# Encodings use op_alu_func to disambiguate width (word/half/byte) and op_alu_form
+# to distinguish load vs store. M2 will introduce proper sign-extended halfword
+# loads (memh vs memuh) and the signed/unsigned byte variants.
+# ============================================================================
+
+# Stores: memw / memh / memb with Rs as the base (no immediate offset yet).
+:"memw("Rs5")="Rt5 is iclass=0xA & op_alu_form=0 & op_alu_func=0 & Rs5 & Rt5 & parse {
+    *[ram]:4 Rs5 = Rt5;
+    emit_packet_end_if(parse);
+}
+
+:"memh("Rs5")="Rt5 is iclass=0xA & op_alu_form=0 & op_alu_func=1 & Rs5 & Rt5 & parse {
+    *[ram]:2 Rs5 = Rt5:2;
+    emit_packet_end_if(parse);
+}
+
+:"memb("Rs5")="Rt5 is iclass=0xA & op_alu_form=0 & op_alu_func=2 & Rs5 & Rt5 & parse {
+    *[ram]:1 Rs5 = Rt5:1;
+    emit_packet_end_if(parse);
+}
+
+# Loads: Rd = memw/memh/memb (zero-extending half/byte variants).
+:Rd5"=memw("Rs5")" is iclass=0xA & op_alu_form=1 & op_alu_func=0 & Rd5 & Rs5 & parse {
+    Rd5 = *[ram]:4 Rs5;
+    emit_packet_end_if(parse);
+}
+
+:Rd5"=memuh("Rs5")" is iclass=0xA & op_alu_form=1 & op_alu_func=1 & Rd5 & Rs5 & parse {
+    Rd5 = zext(*[ram]:2 Rs5);
+    emit_packet_end_if(parse);
+}
+
+:Rd5"=memub("Rs5")" is iclass=0xA & op_alu_form=1 & op_alu_func=2 & Rd5 & Rs5 & parse {
+    Rd5 = zext(*[ram]:1 Rs5);
+    emit_packet_end_if(parse);
+}
+
+# Signed half/byte loads (memh / memb without 'u' prefix sign-extend).
+:Rd5"=memh("Rs5")" is iclass=0xA & op_alu_form=1 & op_alu_func=3 & Rd5 & Rs5 & parse {
+    Rd5 = sext(*[ram]:2 Rs5);
+    emit_packet_end_if(parse);
+}
+
+:Rd5"=memb("Rs5")" is iclass=0xA & op_alu_form=1 & op_alu_func=4 & Rd5 & Rs5 & parse {
+    Rd5 = sext(*[ram]:1 Rs5);
+    emit_packet_end_if(parse);
+}

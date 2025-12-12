@@ -1,0 +1,57 @@
+# ============================================================================
+# Hexagon control-flow constructors -- jumps, calls, returns, hwloop setup.
+#
+# ICLASS=0x5  -- J family (LLVM HexagonInstrInfoV66.td, J2_*)
+#   J2_jumpr      jumpr Rs                  -- indirect jump via register
+#   J2_jump       jump #r22:2               -- direct PC-relative jump
+#   J2_call       call #r22:2               -- direct PC-relative call
+#   J2_callr      callr Rs                  -- indirect call via register
+#
+# ICLASS=0x6  -- CR family (control-register ops): loop0/loop1 + system hints
+#
+# ICLASS=0x9  -- LD/ALLOC family: allocframe, dealloc_return
+# ============================================================================
+
+# jumpr Rs -- indirect jump (LLVM J2_jumpr).
+:"jumpr "Rs5 is iclass=0x5 & op_alu_form=0 & op_alu_func=0 & Rs5 & parse {
+    emit_packet_end_if(parse);
+    return [Rs5];
+}
+
+# callr Rs -- indirect call (LLVM J2_callr). LR (r31) gets the return address.
+:"callr "Rs5 is iclass=0x5 & op_alu_form=0 & op_alu_func=1 & Rs5 & parse {
+    emit_packet_end_if(parse);
+    r31 = inst_next;
+    call [Rs5];
+}
+
+# allocframe(#u11:3) -- LLVM S2_allocframe. Builds a stack frame of the given
+# size and saves the previous fp/lr. Modeled as a pcodeop because the exact
+# frame layout depends on the C ABI variant.
+:"allocframe(#"^s8^")" is iclass=0x9 & op_alu_form=0 & op_alu_func=0 & s8 & parse {
+    AllocFrame(s8:4);
+    emit_packet_end_if(parse);
+}
+
+# dealloc_return -- LLVM L4_return. Tears down the frame and returns via LR.
+:"dealloc_return" is iclass=0x9 & op_alu_form=0 & op_alu_func=1 & parse {
+    DeallocReturn();
+    emit_packet_end_if(parse);
+    return [r31];
+}
+
+# loop0(#imm,#cnt) and loop1(#imm,#cnt) -- LLVM J2_loop0i / J2_loop1i.
+# Program SA0/LC0 (or SA1/LC1) and emit a marker pcodeop the analyzer reads.
+:"loop0(#"^s16^",#"^u5^")" is iclass=0x6 & op_alu_form=0 & op_alu_func=0 & s16 & u5 & parse {
+    sa0 = s16:4;
+    lc0 = u5:4;
+    LoopSetup(0:1);
+    emit_packet_end_if(parse);
+}
+
+:"loop1(#"^s16^",#"^u5^")" is iclass=0x6 & op_alu_form=0 & op_alu_func=1 & s16 & u5 & parse {
+    sa1 = s16:4;
+    lc1 = u5:4;
+    LoopSetup(1:1);
+    emit_packet_end_if(parse);
+}

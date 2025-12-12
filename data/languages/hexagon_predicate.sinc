@@ -1,0 +1,47 @@
+# ============================================================================
+# Hexagon predicated execution.
+#
+# Hexagon's `if (Pv) <slot>` syntax is encoded as a guard on a per-instruction
+# sub-opcode. ICLASS=0xB carries predicated transfers and ALU ops in the rrr
+# encoding; the predicate read field is Pv2 (bits 5..6).
+#
+# This file holds the M1 set: predicated register-to-register transfer plus
+# the most common predicate-set ops. M2 expands to predicated loads/stores.
+# ============================================================================
+
+# if (Pv) Rd = Rs -- LLVM A2_paddt / similar. Predicate guard, then transfer.
+:"if ("Pv2") "Rd5"="Rs5 is iclass=0xB & op_alu_form=0 & op_alu_func=0 & Pv2 & Rd5 & Rs5 & parse {
+    if (Pv2 == 0) goto <skip>;
+    Rd5 = Rs5;
+    <skip>
+    emit_packet_end_if(parse);
+}
+
+# if (!Pv) Rd = Rs -- LLVM A2_paddf / similar (inverted predicate).
+:"if (!"Pv2") "Rd5"="Rs5 is iclass=0xB & op_alu_form=0 & op_alu_func=1 & Pv2 & Rd5 & Rs5 & parse {
+    if (Pv2 != 0) goto <skip>;
+    Rd5 = Rs5;
+    <skip>
+    emit_packet_end_if(parse);
+}
+
+# Pd = cmp.eq(Rs, Rt) -- LLVM C2_cmpeq. Writes a predicate from a compare.
+:Pd2"=cmp.eq("Rs5","Rt5")" is iclass=0xB & op_alu_form=1 & op_alu_func=0 & Pd2 & Rs5 & Rt5 & parse {
+    local eq:1 = (Rs5 == Rt5);
+    Pd2 = eq * 0xFF;
+    emit_packet_end_if(parse);
+}
+
+# Pd = cmp.gt(Rs, Rt) -- LLVM C2_cmpgt (signed greater-than).
+:Pd2"=cmp.gt("Rs5","Rt5")" is iclass=0xB & op_alu_form=1 & op_alu_func=1 & Pd2 & Rs5 & Rt5 & parse {
+    local gt:1 = (Rs5 s> Rt5);
+    Pd2 = gt * 0xFF;
+    emit_packet_end_if(parse);
+}
+
+# Pd = cmp.gtu(Rs, Rt) -- LLVM C2_cmpgtu (unsigned greater-than).
+:Pd2"=cmp.gtu("Rs5","Rt5")" is iclass=0xB & op_alu_form=1 & op_alu_func=2 & Pd2 & Rs5 & Rt5 & parse {
+    local gt:1 = (Rs5 > Rt5);
+    Pd2 = gt * 0xFF;
+    emit_packet_end_if(parse);
+}

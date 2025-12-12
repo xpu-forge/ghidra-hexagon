@@ -1,0 +1,49 @@
+# ============================================================================
+# Hexagon misc / system-hint constructors.
+#
+# Covers: pause, barrier, syncht, dcfetch, trap0, trap1. These live in
+# ICLASS=0x6 (CR family for hints) and ICLASS=0x5 (J family for trap).
+# ============================================================================
+
+# pause(#u8) -- low-power hint (LLVM Y2_pause).
+:"pause(#"^s8^")" is iclass=0x6 & op_alu_form=1 & op_alu_func=0 & s8 & parse {
+    Pause();
+    emit_packet_end_if(parse);
+}
+
+# barrier -- memory barrier (LLVM Y2_barrier).
+:"barrier" is iclass=0x6 & op_alu_form=1 & op_alu_func=1 & parse {
+    Barrier();
+    emit_packet_end_if(parse);
+}
+
+# syncht -- thread sync (LLVM Y2_syncht).
+:"syncht" is iclass=0x6 & op_alu_form=1 & op_alu_func=2 & parse {
+    Barrier();
+    emit_packet_end_if(parse);
+}
+
+# dcfetch(Rs) -- data-cache prefetch (LLVM Y2_dcfetch).
+:"dcfetch("Rs5")" is iclass=0x6 & op_alu_form=1 & op_alu_func=3 & Rs5 & parse {
+    DcFetch(Rs5);
+    emit_packet_end_if(parse);
+}
+
+# trap0(#u8) / trap1(#u8) -- system call / debug (LLVM J2_trap0 / J2_trap1).
+:"trap0(#"^s8^")" is iclass=0x5 & op_alu_form=1 & op_alu_func=0 & s8 & parse {
+    Trap();
+    emit_packet_end_if(parse);
+}
+
+:"trap1(#"^s8^")" is iclass=0x5 & op_alu_form=1 & op_alu_func=1 & s8 & parse {
+    Trap();
+    emit_packet_end_if(parse);
+}
+
+# ----------------------------------------------------------------------------
+# Catch-all so unknown encodings still produce a disassembled slot and emit
+# packet boundary markers -- critical for the analyzer to walk parse bits.
+# ----------------------------------------------------------------------------
+:"unk_slot" is parse & iclass=0x0 {
+    emit_packet_end_if(parse);
+}
