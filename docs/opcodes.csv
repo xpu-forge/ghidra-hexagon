@@ -1,0 +1,59 @@
+hex,decimal,mnemonic,category,operands,description,source
+0xF,15,add,alu,"Rd,Rs,Rt",Integer add (register-register),LLVM-A2_add
+0xF,15,add,alu,"Rd,Rs,#s8",Integer add (register-immediate 8-bit),LLVM-A2_addi
+0xF,15,sub,alu,"Rd,Rt,Rs",Integer subtract,LLVM-A2_sub
+0xF,15,and,alu,"Rd,Rs,Rt",Bitwise AND,LLVM-A2_and
+0xF,15,or,alu,"Rd,Rs,Rt",Bitwise OR,LLVM-A2_or
+0xF,15,xor,alu,"Rd,Rs,Rt",Bitwise XOR,LLVM-A2_xor
+0xF,15,neg,alu,"Rd,Rs",Two's-complement negate,LLVM-A2_neg
+0xF,15,not,alu,"Rd,Rs",Bitwise NOT,LLVM-A2_not
+0xF,15,tfr,alu,"Rd=Rs",Register-register move,LLVM-A2_tfr
+0xF,15,asl,alu,"Rd,Rs,Rt",Arithmetic shift left (register),LLVM-S2_asl_r_r
+0xF,15,asr,alu,"Rd,Rs,Rt",Arithmetic shift right (register),LLVM-S2_asr_r_r
+0xF,15,lsr,alu,"Rd,Rs,Rt",Logical shift right (register),LLVM-S2_lsr_r_r
+0xF,15,combine,alu,"Rdd,Rs,Rt",Pack two 32-bit regs into a 64-bit pair,LLVM-A2_combinew
+0xE,14,mpyi,alu,"Rd,Rs,Rt",32x32 -> low 32 multiply,LLVM-M2_mpyi
+0x7,7,tfri,alu,"Rd=#s16",Transfer 16-bit signed immediate,LLVM-A2_tfrsi
+0xA,10,memw,memory,"memw(Rs)=Rt",Store word,LLVM-S2_storeri_io
+0xA,10,memh,memory,"memh(Rs)=Rt",Store halfword,LLVM-S2_storerh_io
+0xA,10,memb,memory,"memb(Rs)=Rt",Store byte,LLVM-S2_storerb_io
+0xA,10,memw,memory,"Rd=memw(Rs)",Load word,LLVM-L2_loadri_io
+0xA,10,memuh,memory,"Rd=memuh(Rs)",Load halfword (zero-extend),LLVM-L2_loadruh_io
+0xA,10,memub,memory,"Rd=memub(Rs)",Load byte (zero-extend),LLVM-L2_loadrub_io
+0xA,10,memh,memory,"Rd=memh(Rs)",Load halfword (sign-extend),LLVM-L2_loadrh_io
+0xA,10,memb,memory,"Rd=memb(Rs)",Load byte (sign-extend),LLVM-L2_loadrb_io
+0x5,5,jumpr,flow,"Rs",Indirect jump via register,LLVM-J2_jumpr
+0x5,5,callr,flow,"Rs",Indirect call via register,LLVM-J2_callr
+0x5,5,trap0,flow,"#u8",System call / debug trap 0,LLVM-J2_trap0
+0x5,5,trap1,flow,"#u8",System call / debug trap 1,LLVM-J2_trap1
+0x9,9,allocframe,flow,"#u11",Allocate stack frame and save fp/lr,LLVM-S2_allocframe
+0x9,9,dealloc_return,flow,none,Deallocate frame and return via lr,LLVM-L4_return
+0x6,6,loop0,flow,"#imm,#cnt",Hardware loop-0 setup,LLVM-J2_loop0i
+0x6,6,loop1,flow,"#imm,#cnt",Hardware loop-1 setup,LLVM-J2_loop1i
+0x6,6,pause,misc,"#u8",Low-power scheduling hint,LLVM-Y2_pause
+0x6,6,barrier,misc,none,Memory barrier,LLVM-Y2_barrier
+0x6,6,syncht,misc,none,Thread sync,LLVM-Y2_syncht
+0x6,6,dcfetch,misc,"Rs",Data-cache prefetch,LLVM-Y2_dcfetch
+0xB,11,if_tfr,predicate,"if(Pv) Rd=Rs",Predicated transfer (true),LLVM-A2_paddt
+0xB,11,if_not_tfr,predicate,"if(!Pv) Rd=Rs",Predicated transfer (false),LLVM-A2_paddf
+0xB,11,cmp_eq,predicate,"Pd=cmp.eq(Rs,Rt)",Compare-equal -> predicate,LLVM-C2_cmpeq
+0xB,11,cmp_gt,predicate,"Pd=cmp.gt(Rs,Rt)",Signed greater-than -> predicate,LLVM-C2_cmpgt
+0xB,11,cmp_gtu,predicate,"Pd=cmp.gtu(Rs,Rt)",Unsigned greater-than -> predicate,LLVM-C2_cmpgtu
+0x1,1,vmem,hvx,"V/Rs",HVX vector memory op (scaffold),LLVM-V6_vL32b_ai
+0x1,1,vshuff,hvx,"Vd,Vs,Vt",HVX shuffle (scaffold),LLVM-V6_vshuff
+0x1,1,vlut32,hvx,"Vd,Vs,Vt",HVX 32-bit lookup table (scaffold),LLVM-V6_vlut32
+0x1,1,vrmpy,hvx,"Vd,Vs,Vt",HVX reducing multiply (scaffold),LLVM-V6_vrmpyub
+0x1,1,vfadd,hvx,"Vd,Vs,Vt",HVX float add (V68+; scaffold),LLVM-V6_vfadd_sf
+0x1,1,vfsub,hvx,"Vd,Vs,Vt",HVX float subtract (V68+; scaffold),LLVM-V6_vfsub_sf
+0x1,1,vfmpy,hvx,"Vd,Vs,Vt",HVX float multiply (V68+; scaffold),LLVM-V6_vfmpy_sf
+0x1,1,vlut16,hvx,"Vd,Vs,Vt",HVX half-precision LUT (V68+; scaffold),LLVM-V6_vlut16
+0x1,1,vgather,hvx,"Vd,Rs",HVX gather (V69+; scaffold),LLVM-V6_vgather
+0x1,1,vscatter,hvx,"Rs,Vs",HVX scatter (V69+; scaffold),LLVM-V6_vscatter
+0x1,1,vcvt_bf,hvx,"Vd,Vs",HVX bfloat conversion (V73+; scaffold),LLVM-V6_vcvt_bf
+0x1,1,v_to_hmx,hvx,"Vd",HVX-HMX bridge (V75+; scaffold),LLVM-V6_vmpy_acc_hmx
+0x2,2,mmpy_int8,hmx,"Tile",HMX integer 8-bit matmul (V69+; scaffold),LLVM-HMX_mmpy_int8
+0x2,2,mmpy_int16,hmx,"Tile",HMX integer 16-bit matmul (V69+; scaffold),LLVM-HMX_mmpy_int16
+0x2,2,mxmem,hmx,"Tile",HMX tile memory transfer (V69+; scaffold),LLVM-HMX_mxmem
+0x2,2,mmpy_fp16,hmx,"Tile",HMX fp16 matmul (V73+; scaffold),LLVM-HMX_mmpy_fp16
+0x2,2,mmpy_fp32,hmx,"Tile",HMX fp32 matmul (V73+; scaffold),LLVM-HMX_mmpy_fp32
+0x2,2,mmpy_fp32_wide,hmx,"Tile",HMX wide fp32 matmul (V75+; scaffold),LLVM-HMX_mmpy_fp32_wide

@@ -1,4 +1,33 @@
-# Development guide — ghidra-hexagon
+# Development guide -- ghidra-hexagon
+
+## Iteration playbook
+
+```
+1. Find unknown bytes: run reference disassembler on the same bytes
+   (llvm-objdump --triple=hexagon-unknown-unknown -d <file>)
+2. Match encoding from docs/opcodes.csv and docs/ENCODING.md
+3. Add constructor to the appropriate topic .sinc file
+   (hexagon_alu.sinc, hexagon_memory.sinc, ...)
+4. Update docs/opcodes.csv with the new entry
+5. Recompile: $GHIDRA_INSTALL_DIR/support/sleigh -a data/languages
+6. Run DumpUnknown.java headless to confirm UNKNOWN count dropped
+7. Add binary to tests/corpus/ for regression
+```
+
+`$GHIDRA_INSTALL_DIR=/opt/ghidra_12.0.4_PUBLIC`
+
+## Reference disassembler (oracle)
+
+Hexagon support ships in upstream LLVM. On macOS:
+
+```bash
+brew install llvm
+$(brew --prefix llvm)/bin/llvm-objdump --triple=hexagon-unknown-unknown -d kernel.elf
+```
+
+Verified working on Homebrew LLVM 22.1.5 -- the Hexagon target appears in
+`llvm-objdump --version` registered-targets output and disassembles
+EM_QDSP6 ELFs end-to-end.
 
 ## Prerequisites
 

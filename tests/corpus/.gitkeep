@@ -1,0 +1,3 @@
+# Test corpus directory.
+# Populated in M2 with hexagon-clang-compiled kernels and signature-stripped
+# Snapdragon cdsp.mbn samples.

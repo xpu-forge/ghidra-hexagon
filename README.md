@@ -18,11 +18,14 @@ not yet there.
 
 | Generation | Variant ID              | Adds (vs. prior) | Status   |
 |------------|-------------------------|------------------|----------|
-| V66        | `Hexagon:LE:32:V66`     | scalar baseline + HVX 64B/128B | Stubs |
-| V68        | `Hexagon:LE:32:V68`     | HVX float (IEEE/half), permute ops | Stubs |
-| V69        | `Hexagon:LE:32:V69`     | HMX int matmul, vgather/vscatter polish | Stubs |
-| V73        | `Hexagon:LE:32:V73`     | HMX float (IEEE), bfloat conv | Stubs |
-| V75        | `Hexagon:LE:32:V75`     | wider HMX, HVX-HMX bridge | Stubs |
+| V66        | `Hexagon:LE:32:V66`     | scalar baseline + HVX 64B/128B | M1 ALU + HVX scaffold |
+| V68        | `Hexagon:LE:32:V68`     | HVX float (IEEE/half), permute ops | HVX float scaffold |
+| V69        | `Hexagon:LE:32:V69`     | HMX int matmul, vgather/vscatter polish | HMX int scaffold |
+| V73        | `Hexagon:LE:32:V73`     | HMX float (IEEE), bfloat conv | HMX fp scaffold |
+| V75        | `Hexagon:LE:32:V75`     | wider HMX, HVX-HMX bridge | wide HMX scaffold |
+
+All five variants pass `sleigh -a data/languages` with zero errors.
+See [PLAN.md](PLAN.md) for the M1-M5 milestone roadmap.
 
 ## The VLIW problem (read this first)
 
@@ -110,7 +113,14 @@ ghidra-hexagon/
 │   ├── hexagon.pspec                # processor spec (registers, PC, hwloop hints)
 │   ├── hexagon.cspec                # compiler spec (Hexagon ABI: R0-R5 args, R29=SP, ...)
 │   ├── hexagon_base.sinc            # shared address space, register file, pcodeops, parse-bit token
-│   ├── hexagon_v66.slaspec          # V66 scalar + HVX base constructors
+│   ├── hexagon_alu.sinc             # scalar ALU (add/sub/and/or/xor/shifts/mpyi/combine/...)
+│   ├── hexagon_memory.sinc          # memw/memh/memb load+store
+│   ├── hexagon_flow.sinc            # jumpr/callr/allocframe/dealloc_return/loop0/loop1/trap
+│   ├── hexagon_predicate.sinc       # predicated transfer + cmp.eq/cmp.gt/cmp.gtu -> P
+│   ├── hexagon_misc.sinc            # pause/barrier/syncht/dcfetch/unk_slot catch-all
+│   ├── hexagon_hvx.sinc             # HVX vector op scaffold (vmem/vshuff/vlut32/vrmpy/...)
+│   ├── hexagon_hmx.sinc             # HMX matrix op scaffold (mmpy/mxmem)
+│   ├── hexagon_v66.slaspec          # V66 -- base + alu + memory + flow + predicate + misc + hvx
 │   ├── hexagon_v68.slaspec          # adds HVX float / permute
 │   ├── hexagon_v69.slaspec          # adds HMX int matmul + vgather/vscatter
 │   ├── hexagon_v73.slaspec          # adds HMX float-IEEE + bfloat conv
@@ -118,9 +128,32 @@ ghidra-hexagon/
 ├── src/main/java/hexagon/
 │   ├── HexagonAnalyzer.java         # walks parse bits, annotates packets and hwloops
 │   └── HexagonLoader.java           # placeholder raw loader (TODO: EM_QDSP6 ELF detection)
-├── docs/                            # research notes, encoding tables (TBD)
-├── scripts/                         # helper scripts (TBD)
-├── tests/                           # SLEIGH compile tests (TBD)
+├── docs/
+│   ├── ENCODING.md                  # bit-layout reference
+│   ├── opcodes.csv                  # machine-readable opcode table
+│   ├── REFERENCES.md                # full citation list
+│   ├── RISK_ASSESSMENT.md           # security risk analysis
+│   ├── STIG_CHECKLIST.md            # compliance checklist
+│   └── SUPPLY_CHAIN.md              # supply chain documentation
+├── scripts/
+│   ├── DumpUnknown.java             # collect UNKNOWN opcodes for triage
+│   ├── AnalyzeHexagon.java          # orchestrator: disasm + dump-unknown pipeline
+│   ├── DecompToFile.java            # headless decompile dump
+│   ├── PrintDisassembly.java        # listing dump with packet-end markers
+│   ├── DecompileTest.java           # quick disasm+decompile smoke test
+│   ├── DisassembleAll.java          # force-disassemble at 4-byte alignment
+│   ├── DisassembleEntry.java        # disassemble from symbol/section entry points
+│   ├── decode_coverage.py           # coverage of known ICLASS values in a corpus
+│   ├── opcode_frequency.py          # ICLASS frequency report
+│   ├── validate_sleigh.sh           # one-liner sleigh validator
+│   ├── ci_test.sh                   # CI wrapper
+│   └── generate_sbom.py             # CycloneDX SBOM
+├── tests/
+│   ├── conftest.py                  # pytest fixtures (synthetic packet + ELF)
+│   ├── test_sleigh_compile.py       # asserts all 5 variants compile cleanly
+│   ├── test_decode_coverage.py      # tests the coverage tooling
+│   └── corpus/                      # test binaries for regression (TBD; populated in M2)
+├── PLAN.md                          # M1-M5 milestone roadmap
 └── build.gradle, ghidra.gradle, settings.gradle, extension.properties
 ```
 
