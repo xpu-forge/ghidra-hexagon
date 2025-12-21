@@ -7,9 +7,9 @@ known ICLASS in docs/opcodes.csv.
 
 Hexagon decoding here is approximate: we extract the high 4 bits (ICLASS)
 of every 32-bit little-endian word and compare against the set of ICLASS
-values populated in this scaffold (0x1, 0x2, 0x5, 0x6, 0x7, 0x9, 0xA, 0xB,
-0xE, 0xF). The unknown set therefore upper-bounds true UNKNOWN instructions;
-when the per-instruction sub-opcode model lands in M2, this will tighten.
+values populated in this scaffold (0x1, 0x2, 0x3, 0x5, 0x6, 0x7, 0x9, 0xA,
+0xB, 0xE, 0xF). The unknown set therefore upper-bounds true UNKNOWN
+instructions; M2b tightens this with per-iclass sub-opcode decomposition.
 
 Usage:
     python3 decode_coverage.py [tests/corpus/]
@@ -27,7 +27,7 @@ EM_QDSP6 = 164
 ELF_MAGIC = b"\x7fELF"
 
 # ICLASS values populated by this scaffold (see hexagon_*.sinc).
-KNOWN_ICLASSES = {0x1, 0x2, 0x5, 0x6, 0x7, 0x9, 0xA, 0xB, 0xE, 0xF}
+KNOWN_ICLASSES = {0x1, 0x2, 0x3, 0x5, 0x6, 0x7, 0x9, 0xA, 0xB, 0xE, 0xF}
 
 
 def load_opcode_table(csv_path):

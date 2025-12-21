@@ -4,13 +4,30 @@
 # ICLASS=0x5  -- J family (LLVM HexagonInstrInfoV66.td, J2_*)
 #   J2_jumpr      jumpr Rs                  -- indirect jump via register
 #   J2_jump       jump #r22:2               -- direct PC-relative jump
+#   J2_jumpt      if (Pu) jump:t  #r15:2    -- predicated, taken hint
+#   J2_jumpf      if (!Pu) jump:nt #r15:2   -- predicated, not-taken hint
+#   J2_jumptnewpt if (Pu.new) jump:t  #r15:2
+#   J2_jumpfnewpt if (!Pu.new) jump:nt #r15:2
 #   J2_call       call #r22:2               -- direct PC-relative call
 #   J2_callr      callr Rs                  -- indirect call via register
 #
 # ICLASS=0x6  -- CR family (control-register ops): loop0/loop1 + system hints
-#
 # ICLASS=0x9  -- LD/ALLOC family: allocframe, dealloc_return
+#
+# Branch targets in V66 are PC-relative and scaled by 4 (Hexagon instruction
+# alignment is 4 bytes). The full r22 encoding spans bits {27:16,13:1} in the
+# canonical layout. The scaffold reuses the existing s16 token (bits 5..20)
+# as the offset slot; M2b reconstructs the canonical r22 layout from
+# HexagonInstrFormats.td (jumpExtClassMap / brBaseClass).
+#
+# Parse-bit packet-end is enforced via emit_packet_end_if(parse) before any
+# control-flow operator (jump/call/return) so the analyzer sees the packet
+# boundary before the branch is committed.
 # ============================================================================
+
+# ----------------------------------------------------------------------------
+# Indirect ops (kept from M1).
+# ----------------------------------------------------------------------------
 
 # jumpr Rs -- indirect jump (LLVM J2_jumpr).
 :"jumpr "Rs5 is iclass=0x5 & op_alu_form=0 & op_alu_func=0 & Rs5 & parse {
@@ -24,6 +41,113 @@
     r31 = inst_next;
     call [Rs5];
 }
+
+# ----------------------------------------------------------------------------
+# M2: Direct PC-relative jump and call.
+#
+# LLVM citations:
+#   J2_jump -- jump #r22:2  (iclass=0x5, form=1, func=4 in scaffold)
+#   J2_call -- call #r22:2  (iclass=0x5, form=1, func=5 in scaffold)
+#
+# In LLVM the target is encoded as a 22-bit signed PC-relative offset scaled
+# by 4. The scaffold uses the s16 token; the relTarget context construct
+# computes inst_start + (s16 << 2) so the listing shows the absolute target.
+# func slots 0..1 inside ICLASS=0x5/form=1 are reserved for trap0/trap1
+# (see hexagon_misc.sinc) -- jump/call live at func=4/5 to avoid collision
+# until M2b reconstructs the real per-iclass partition.
+# ----------------------------------------------------------------------------
+
+# r22 PC-relative target derived from s16 (scale by 4; sign-extended).
+relTarget: reloc is s16 [ reloc = inst_start + (s16 * 4); ] {
+    export *:4 reloc;
+}
+
+# jump #r22:2 -- LLVM J2_jump.
+:"jump "relTarget is iclass=0x5 & op_alu_form=1 & op_alu_func=4 & s16 & parse & relTarget {
+    emit_packet_end_if(parse);
+    goto relTarget;
+}
+
+# call #r22:2 -- LLVM J2_call. LR (r31) gets the post-packet return address.
+:"call "relTarget is iclass=0x5 & op_alu_form=1 & op_alu_func=5 & s16 & parse & relTarget {
+    emit_packet_end_if(parse);
+    r31 = inst_next;
+    call relTarget;
+}
+
+# ----------------------------------------------------------------------------
+# M2: Predicated direct jumps -- taken-hint (`:t`) and not-taken-hint (`:nt`)
+# variants, plus the `.new` predicate-source forms that read the predicate
+# value being written in the same packet.
+#
+# LLVM citations:
+#   J2_jumpt        -- if (Pu) jump:t #r15:2     (form=2, func=0)
+#   J2_jumpf        -- if (!Pu) jump:nt #r15:2   (form=2, func=1)
+#   J2_jumptpt      -- if (Pu) jump:t #r15:2     (taken-hint, encoded form=2/func=2)
+#   J2_jumpfpt      -- if (!Pu) jump:t #r15:2    (taken-hint, encoded form=2/func=3)
+#   J2_jumptnewpt   -- if (Pu.new) jump:t #r15:2 (form=2, func=4)
+#   J2_jumpfnewpt   -- if (!Pu.new) jump:t #r15:2 (form=2, func=5)
+#
+# The :t / :nt suffix is a branch-prediction hint to the front end. We render
+# the hint in the listing; the semantics are identical (Ghidra's CFG cares
+# only about the predicate test).
+# ----------------------------------------------------------------------------
+
+:"if ("Pu2") jump:nt "relTarget is iclass=0x5 & op_alu_form=2 & op_alu_func=0 & Pu2 & s16 & parse & relTarget {
+    if (Pu2 == 0) goto <fall>;
+    emit_packet_end_if(parse);
+    goto relTarget;
+    <fall>
+    emit_packet_end_if(parse);
+}
+
+:"if (!"Pu2") jump:nt "relTarget is iclass=0x5 & op_alu_form=2 & op_alu_func=1 & Pu2 & s16 & parse & relTarget {
+    if (Pu2 != 0) goto <fall>;
+    emit_packet_end_if(parse);
+    goto relTarget;
+    <fall>
+    emit_packet_end_if(parse);
+}
+
+:"if ("Pu2") jump:t "relTarget is iclass=0x5 & op_alu_form=2 & op_alu_func=2 & Pu2 & s16 & parse & relTarget {
+    if (Pu2 == 0) goto <fall>;
+    emit_packet_end_if(parse);
+    goto relTarget;
+    <fall>
+    emit_packet_end_if(parse);
+}
+
+:"if (!"Pu2") jump:t "relTarget is iclass=0x5 & op_alu_form=2 & op_alu_func=3 & Pu2 & s16 & parse & relTarget {
+    if (Pu2 != 0) goto <fall>;
+    emit_packet_end_if(parse);
+    goto relTarget;
+    <fall>
+    emit_packet_end_if(parse);
+}
+
+# .new predicate-source variants -- the predicate read is the value being
+# computed *in the same packet* by a cmp slot. Until shadow-register
+# semantics land (M3), we read the architectural predicate; the analyzer
+# pass is responsible for resolving the .new source within the packet.
+:"if ("Pu2".new) jump:t "relTarget is iclass=0x5 & op_alu_form=2 & op_alu_func=4 & Pu2 & s16 & parse & relTarget {
+    if (Pu2 == 0) goto <fall>;
+    emit_packet_end_if(parse);
+    goto relTarget;
+    <fall>
+    emit_packet_end_if(parse);
+}
+
+:"if (!"Pu2".new) jump:t "relTarget is iclass=0x5 & op_alu_form=2 & op_alu_func=5 & Pu2 & s16 & parse & relTarget {
+    if (Pu2 != 0) goto <fall>;
+    emit_packet_end_if(parse);
+    goto relTarget;
+    <fall>
+    emit_packet_end_if(parse);
+}
+
+# ----------------------------------------------------------------------------
+# Frame management (kept from M1).
+# ----------------------------------------------------------------------------
 
 # allocframe(#u11:3) -- LLVM S2_allocframe. Builds a stack frame of the given
 # size and saves the previous fp/lr. Modeled as a pcodeop because the exact

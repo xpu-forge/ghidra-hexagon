@@ -57,3 +57,21 @@ hex,decimal,mnemonic,category,operands,description,source
 0x2,2,mmpy_fp16,hmx,"Tile",HMX fp16 matmul (V73+; scaffold),LLVM-HMX_mmpy_fp16
 0x2,2,mmpy_fp32,hmx,"Tile",HMX fp32 matmul (V73+; scaffold),LLVM-HMX_mmpy_fp32
 0x2,2,mmpy_fp32_wide,hmx,"Tile",HMX wide fp32 matmul (V75+; scaffold),LLVM-HMX_mmpy_fp32_wide
+0xA,10,memw,memory,"memw(Rs+#s8)=Rt",Store word with immediate offset,LLVM-S2_storeri_io
+0xA,10,memh,memory,"memh(Rs+#s8)=Rt",Store halfword with immediate offset,LLVM-S2_storerh_io
+0xA,10,memb,memory,"memb(Rs+#s8)=Rt",Store byte with immediate offset,LLVM-S2_storerb_io
+0xA,10,memw,memory,"Rd=memw(Rs+#s8)",Load word with immediate offset,LLVM-L2_loadri_io
+0xA,10,memuh,memory,"Rd=memuh(Rs+#s8)",Load halfword zero-extend with offset,LLVM-L2_loadruh_io
+0xA,10,memub,memory,"Rd=memub(Rs+#s8)",Load byte zero-extend with offset,LLVM-L2_loadrub_io
+0xA,10,memh,memory,"Rd=memh(Rs+#s8)",Load halfword sign-extend with offset,LLVM-L2_loadrh_io
+0xA,10,memb,memory,"Rd=memb(Rs+#s8)",Load byte sign-extend with offset,LLVM-L2_loadrb_io
+0x3,3,memw_locked,memory,"Rd=memw_locked(Rs)",Atomic load-with-reservation,LLVM-L4_loadw_locked
+0x3,3,memw_release,memory,"memw_release(Rs)=Rt",Atomic release store,LLVM-S4_storew_rl_at_io
+0x5,5,jump,flow,"#r22:2",Direct PC-relative jump,LLVM-J2_jump
+0x5,5,call,flow,"#r22:2",Direct PC-relative call,LLVM-J2_call
+0x5,5,jump_pred_nt,flow,"if(Pu) jump:nt #r15:2",Predicated jump (not-taken hint),LLVM-J2_jumpt
+0x5,5,jump_npred_nt,flow,"if(!Pu) jump:nt #r15:2",Predicated jump inverted (not-taken hint),LLVM-J2_jumpf
+0x5,5,jump_pred_t,flow,"if(Pu) jump:t #r15:2",Predicated jump (taken hint),LLVM-J2_jumptpt
+0x5,5,jump_npred_t,flow,"if(!Pu) jump:t #r15:2",Predicated jump inverted (taken hint),LLVM-J2_jumpfpt
+0x5,5,jump_pred_new,flow,"if(Pu.new) jump:t #r15:2",Predicated jump on .new predicate,LLVM-J2_jumptnewpt
+0x5,5,jump_npred_new,flow,"if(!Pu.new) jump:t #r15:2",Predicated jump inverted on .new predicate,LLVM-J2_jumpfnewpt

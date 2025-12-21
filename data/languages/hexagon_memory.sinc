@@ -4,17 +4,34 @@
 # ICLASS=0xA -- L2/S2 family (LLVM HexagonInstrInfoV66.td).
 #   L2_loadri_io  Rd = memw(Rs + #u11:2)
 #   L2_loadrh_io  Rd = memh(Rs + #u11:1)
+#   L2_loadruh_io Rd = memuh(Rs + #u11:1)
 #   L2_loadrb_io  Rd = memb(Rs + #u11:0)
+#   L2_loadrub_io Rd = memub(Rs + #u11:0)
 #   S2_storeri_io memw(Rs + #u11:2) = Rt
 #   S2_storerh_io memh(Rs + #u11:1) = Rt
 #   S2_storerb_io memb(Rs + #u11:0) = Rt
 #
+# ICLASS=0x3 -- locked / release atomic family (LLVM HexagonInstrInfoV66.td).
+#   L4_loadw_locked   Rd = memw_locked(Rs)
+#   S4_storew_rl_at_io memw_release(Rs) = Rt
+#
 # Encodings use op_alu_func to disambiguate width (word/half/byte) and op_alu_form
-# to distinguish load vs store. M2 will introduce proper sign-extended halfword
-# loads (memh vs memuh) and the signed/unsigned byte variants.
+# to distinguish load vs store and indexed-with-immediate vs bare. The M1 set
+# (form=0/1, func 0..4) covers the bare base-register addressing. M2 adds:
+#   form=2  scalar STORE base+imm  (memw(Rs+#s8) = Rt etc.)
+#   form=3  scalar LOAD  base+imm  (Rd = memw(Rs+#s8) etc.)
+# and locked/release atomic variants under ICLASS=0x3.
+#
+# The #s8 immediate reuses the s8 token (bits [12:5]) from hexagon_base.sinc.
+# The real V66 encoding splits the offset across multiple fields and applies
+# a scale (2 for memh, 4 for memw); bit-exact reconstruction is M2b work.
+# Parse-bit packet-end handling is enforced via emit_packet_end_if(parse).
 # ============================================================================
 
-# Stores: memw / memh / memb with Rs as the base (no immediate offset yet).
+# ----------------------------------------------------------------------------
+# Bare-base stores (form=0): memw(Rs)=Rt / memh(Rs)=Rt / memb(Rs)=Rt
+# Equivalent to the immediate forms with offset 0 -- kept from M1.
+# ----------------------------------------------------------------------------
 :"memw("Rs5")="Rt5 is iclass=0xA & op_alu_form=0 & op_alu_func=0 & Rs5 & Rt5 & parse {
     *[ram]:4 Rs5 = Rt5;
     emit_packet_end_if(parse);
@@ -30,7 +47,9 @@
     emit_packet_end_if(parse);
 }
 
-# Loads: Rd = memw/memh/memb (zero-extending half/byte variants).
+# ----------------------------------------------------------------------------
+# Bare-base loads (form=1): Rd = memw(Rs) and width variants -- kept from M1.
+# ----------------------------------------------------------------------------
 :Rd5"=memw("Rs5")" is iclass=0xA & op_alu_form=1 & op_alu_func=0 & Rd5 & Rs5 & parse {
     Rd5 = *[ram]:4 Rs5;
     emit_packet_end_if(parse);
@@ -54,5 +73,104 @@
 
 :Rd5"=memb("Rs5")" is iclass=0xA & op_alu_form=1 & op_alu_func=4 & Rd5 & Rs5 & parse {
     Rd5 = sext(*[ram]:1 Rs5);
+    emit_packet_end_if(parse);
+}
+
+# ============================================================================
+# M2 additions
+# ============================================================================
+
+# ----------------------------------------------------------------------------
+# Indexed stores (form=2): memw(Rs+#s8)=Rt / memh(Rs+#s8)=Rt / memb(Rs+#s8)=Rt
+#
+# LLVM citations:
+#   S2_storeri_io -- memw(Rs + #s11_2) = Rt
+#   S2_storerh_io -- memh(Rs + #s11_1) = Rt
+#   S2_storerb_io -- memb(Rs + #s11_0) = Rt
+#
+# The scaffold uses the #s8 token (bits [12:5]) for the offset rather than the
+# real Hexagon split-field s11. M2b will reconstruct the canonical s11/s11_1/
+# s11_2 layout from HexagonInstrFormats.td (StoreScaleS<n>Imm).
+# ----------------------------------------------------------------------------
+
+:"memw("Rs5"+#"^s8^")="Rt5 is iclass=0xA & op_alu_form=2 & op_alu_func=0 & Rs5 & Rt5 & s8 & parse {
+    local ea:4 = Rs5 + s8;
+    *[ram]:4 ea = Rt5;
+    emit_packet_end_if(parse);
+}
+
+:"memh("Rs5"+#"^s8^")="Rt5 is iclass=0xA & op_alu_form=2 & op_alu_func=1 & Rs5 & Rt5 & s8 & parse {
+    local ea:4 = Rs5 + s8;
+    *[ram]:2 ea = Rt5:2;
+    emit_packet_end_if(parse);
+}
+
+:"memb("Rs5"+#"^s8^")="Rt5 is iclass=0xA & op_alu_form=2 & op_alu_func=2 & Rs5 & Rt5 & s8 & parse {
+    local ea:4 = Rs5 + s8;
+    *[ram]:1 ea = Rt5:1;
+    emit_packet_end_if(parse);
+}
+
+# ----------------------------------------------------------------------------
+# Indexed loads (form=3): Rd = memw(Rs+#s8) and width variants.
+#
+# LLVM citations:
+#   L2_loadri_io   -- Rd = memw(Rs + #s11_2)
+#   L2_loadrh_io   -- Rd = memh(Rs + #s11_1)    (sign-extend)
+#   L2_loadruh_io  -- Rd = memuh(Rs + #s11_1)   (zero-extend)
+#   L2_loadrb_io   -- Rd = memb(Rs + #s11_0)    (sign-extend)
+#   L2_loadrub_io  -- Rd = memub(Rs + #s11_0)   (zero-extend)
+# ----------------------------------------------------------------------------
+
+:Rd5"=memw("Rs5"+#"^s8^")" is iclass=0xA & op_alu_form=3 & op_alu_func=0 & Rd5 & Rs5 & s8 & parse {
+    local ea:4 = Rs5 + s8;
+    Rd5 = *[ram]:4 ea;
+    emit_packet_end_if(parse);
+}
+
+:Rd5"=memuh("Rs5"+#"^s8^")" is iclass=0xA & op_alu_form=3 & op_alu_func=1 & Rd5 & Rs5 & s8 & parse {
+    local ea:4 = Rs5 + s8;
+    Rd5 = zext(*[ram]:2 ea);
+    emit_packet_end_if(parse);
+}
+
+:Rd5"=memub("Rs5"+#"^s8^")" is iclass=0xA & op_alu_form=3 & op_alu_func=2 & Rd5 & Rs5 & s8 & parse {
+    local ea:4 = Rs5 + s8;
+    Rd5 = zext(*[ram]:1 ea);
+    emit_packet_end_if(parse);
+}
+
+:Rd5"=memh("Rs5"+#"^s8^")" is iclass=0xA & op_alu_form=3 & op_alu_func=3 & Rd5 & Rs5 & s8 & parse {
+    local ea:4 = Rs5 + s8;
+    Rd5 = sext(*[ram]:2 ea);
+    emit_packet_end_if(parse);
+}
+
+:Rd5"=memb("Rs5"+#"^s8^")" is iclass=0xA & op_alu_form=3 & op_alu_func=4 & Rd5 & Rs5 & s8 & parse {
+    local ea:4 = Rs5 + s8;
+    Rd5 = sext(*[ram]:1 ea);
+    emit_packet_end_if(parse);
+}
+
+# ----------------------------------------------------------------------------
+# Atomic word variants (ICLASS=0x3).
+#
+# LLVM citations:
+#   L4_loadw_locked        -- Rd = memw_locked(Rs)
+#   S4_storew_rl_at_io     -- memw_release(Rs) = Rt
+#
+# The locked load reserves the line; the release store publishes the value
+# and clears the reservation. Hexagon's full memw_locked/memw_aq + memw_rl
+# matrix is wider; M2 covers the canonical pair used by atomic primitives.
+# Modeled as plain load/store here; the analyzer pass annotates ordering.
+# ----------------------------------------------------------------------------
+
+:Rd5"=memw_locked("Rs5")" is iclass=0x3 & op_alu_form=0 & op_alu_func=0 & Rd5 & Rs5 & parse {
+    Rd5 = *[ram]:4 Rs5;
+    emit_packet_end_if(parse);
+}
+
+:"memw_release("Rs5")="Rt5 is iclass=0x3 & op_alu_form=1 & op_alu_func=0 & Rs5 & Rt5 & parse {
+    *[ram]:4 Rs5 = Rt5;
     emit_packet_end_if(parse);
 }
