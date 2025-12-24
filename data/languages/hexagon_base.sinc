@@ -162,6 +162,47 @@ define register offset=0x4000 size=2048 [ hmx_weight ];
 define register offset=0x4800 size=2048 [ hmx_act    ];
 
 # ----------------------------------------------------------------------------
+# Shadow registers for packet-atomic write semantics (M3 spike).
+#
+# Hexagon executes a packet (1-4 instructions) atomically: all reads see the
+# PRE-packet register state, all writes commit at packet end. The current
+# SLEIGH model writes immediately, which is incorrect for any intra-packet
+# read-after-write (see NSA Ghidra issue #315).
+#
+# The M3 spike threads writes through a parallel "shadow" register file. A
+# constructor in a packet writes to sR* / sP* instead of R* / P*. The
+# HexagonAnalyzer Java pass walks the parse-bit boundaries and, at each
+# packet end, copies the shadow values back to the architectural registers.
+#
+# Layout (chosen to avoid collisions with the existing register space):
+#
+#   0x6000..0x6080   sR0..sR31  (32 x 32-bit GPR shadows)
+#   0x6080..0x60C0   sR_pairs   (overlays for paired shadow writes)
+#   0x6200..0x6204   sP0..sP3   (4 x 8-bit predicate shadows)
+#
+# Sizes mirror the corresponding architectural register so a one-to-one copy
+# is unambiguous. Pair overlays use the same low-half/high-half discipline
+# as r1_r0/r3_r2/... so future 64-bit constructors can write a single sR pair.
+# ----------------------------------------------------------------------------
+define register offset=0x6000 size=4 [
+    sr0  sr1  sr2  sr3  sr4  sr5  sr6  sr7
+    sr8  sr9  sr10 sr11 sr12 sr13 sr14 sr15
+    sr16 sr17 sr18 sr19 sr20 sr21 sr22 sr23
+    sr24 sr25 sr26 sr27 sr28 sr29 sr30 sr31
+];
+
+define register offset=0x6000 size=8 [
+    sr1_sr0   sr3_sr2   sr5_sr4   sr7_sr6
+    sr9_sr8   sr11_sr10 sr13_sr12 sr15_sr14
+    sr17_sr16 sr19_sr18 sr21_sr20 sr23_sr22
+    sr25_sr24 sr27_sr26 sr29_sr28 sr31_sr30
+];
+
+define register offset=0x6200 size=1 [
+    sp0 sp1 sp2 sp3
+];
+
+# ----------------------------------------------------------------------------
 # Context register (SLEIGH context). Bits track the position of the current
 # instruction within a packet so analyzer passes can reconstruct boundaries
 # even when disassembly reaches mid-packet from a fallthrough.
