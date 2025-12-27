@@ -312,3 +312,35 @@ macro emit_packet_end_if(parseVal) {
 macro emit_packet_start() {
     HexPacketStart();
 }
+
+# ----------------------------------------------------------------------------
+# Packet-deferred write macros (M3 spike).
+#
+# The atomic-write semantics of a Hexagon packet require that every write
+# made by a constructor be deferred until packet end. Constructors that
+# would write Rd in the immediate-write model instead invoke pkt_write_reg
+# with the matching shadow register. The Java analyzer pass walks each
+# packet and emits the sR*->R* commits at the parse=11 boundary.
+#
+# "Deferred-ness" is purely a routing trick at the SLEIGH layer: the macro
+# does a normal assignment to the shadow. The temporal deferral is enforced
+# by the analyzer-emitted commit sequence, which is what gives the
+# decompiler a packet-atomic view.
+#
+# Signatures:
+#   pkt_write_reg(shadow_dst, value)   -- 32-bit GPR shadow write
+#   pkt_write_pred(shadow_dst, value)  -- 8-bit predicate shadow write
+#
+# When this scheme is rolled out (M3b), all constructors that today say
+#   Rd5 = expr;
+# will say
+#   pkt_write_reg(sRd5, expr);
+# with a parallel attach table sRd5 mapping the Rd5 encoding to sr0..sr31.
+# ----------------------------------------------------------------------------
+macro pkt_write_reg(shadow_dst, value) {
+    shadow_dst = value;
+}
+
+macro pkt_write_pred(shadow_dst, value) {
+    shadow_dst = value;
+}
