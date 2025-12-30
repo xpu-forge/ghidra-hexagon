@@ -27,8 +27,14 @@
 # ----------------------------------------------------------------------------
 
 # add(Rd, Rs, Rt) -- LLVM A2_add
-:Rd5"=add("Rs5","Rt5")" is iclass=0xF & op_alu_form=0 & op_alu_func=0 & Rd5 & Rs5 & Rt5 & parse {
-    Rd5 = Rs5 + Rt5;
+#
+# M3 packet-atomic spike: route the write through the shadow register file.
+# The visible operand is still Rd5 (so the listing reads "R3 = add(R2, R1)"),
+# but the actual P-code write targets sRd5 (e.g. sr3). HexagonAnalyzer emits
+# `R* = sR*` commits at parse=11 boundaries so an intra-packet read of Rs
+# sees the pre-packet value. See PLAN.md M3 / NSA Ghidra issue #315.
+:Rd5"=add("Rs5","Rt5")" is iclass=0xF & op_alu_form=0 & op_alu_func=0 & Rd5 & sRd5 & Rs5 & Rt5 & parse {
+    pkt_write_reg(sRd5, Rs5 + Rt5);
     emit_packet_end_if(parse);
 }
 

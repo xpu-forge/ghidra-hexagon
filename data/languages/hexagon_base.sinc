@@ -264,6 +264,7 @@ define token instr(32)
     Rs5      = (16,20)    # source register 1 field
     Rt5      = (8,12)     # source register 2 field
     Rx5      = (0,4)      # in-place destination (alias of Rd5)
+    sRd5     = (0,4)      # shadow destination (M3 packet-atomic spike)
 
     Pu2      = (9,10)     # predicate read field 1
     Pv2      = (5,6)      # predicate read field 2
@@ -286,6 +287,16 @@ attach variables [ Rd5 Rs5 Rt5 Rx5 ] [
 
 attach variables [ Pu2 Pv2 Pd2 ] [
     p0 p1 p2 p3
+];
+
+# Shadow attach: same bit position as Rd5, but the operand prints as / writes
+# to the matching sr* register. Used by constructors that route through the
+# packet-atomic deferred-write path (see pkt_write_reg below).
+attach variables [ sRd5 ] [
+    sr0  sr1  sr2  sr3  sr4  sr5  sr6  sr7
+    sr8  sr9  sr10 sr11 sr12 sr13 sr14 sr15
+    sr16 sr17 sr18 sr19 sr20 sr21 sr22 sr23
+    sr24 sr25 sr26 sr27 sr28 sr29 sr30 sr31
 ];
 
 # ----------------------------------------------------------------------------
