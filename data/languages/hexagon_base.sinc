@@ -219,6 +219,7 @@ define context contextreg
 # ----------------------------------------------------------------------------
 define pcodeop HexPacketStart;     # emitted at first slot of a VLIW packet
 define pcodeop HexPacketEnd;       # emitted at PP=11 (or duplex) slot
+define pcodeop HexCommitPacket;    # M3 spike: hook for analyzer-injected sR*->R* commits
 define pcodeop HvxVectorOp;        # opaque HVX op (when a real lift isn't done)
 define pcodeop HmxMatMul;          # HMX matrix-multiply tile op (mmpy family)
 define pcodeop LoopSetup;          # loop0/loop1 setup (SA0/LC0 or SA1/LC1)
