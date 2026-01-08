@@ -2,7 +2,7 @@
 
 ## Status
 
-Phase 3 (production roadmap + M2 scalar memory + branches) in progress.
+Phase 5 M3 spike (packet-atomic write semantics) landed.
 Current state:
 
 - 5 language variants (V66/V68/V69/V73/V75) all compile cleanly under
@@ -13,11 +13,19 @@ Current state:
   `hexagon_hmx.sinc`).
 - **M1 complete**: 41 real scalar-ALU + memory + flow + predicate + misc
   constructors using the scaffold's `op_alu_form` / `op_alu_func`
-  disambiguation. See `docs/opcodes.csv`.
-- **M2 in progress**: scalar memory with immediate offsets, atomic load/
+  disambiguation. See `docs/opcodes.csv`. (commit `27eb0db`)
+- **M2 complete**: scalar memory with immediate offsets, atomic load/
   store variants, unconditional + predicated jumps (including taken/not-
-  taken hints and `.new` predicate forms), direct + indirect call. New
-  constructors live in `hexagon_memory.sinc` and `hexagon_flow.sinc`.
+  taken hints and `.new` predicate forms), direct + indirect call. 18
+  new constructors in `hexagon_memory.sinc` and `hexagon_flow.sinc`.
+  (commit `d53b22e`)
+- **M3 spike complete**: shadow register file (`sR0..sR31`, `sP0..sP3`),
+  `pkt_write_reg` / `pkt_write_pred` SLEIGH macros, proof-of-concept
+  routing on `A2_add`, analyzer commit-pass that emits
+  `HEX_COMMIT_PACKET` post-comments + bookmarks at each parse=11
+  boundary, and a regression test mirroring the analyzer's
+  shadow-target decoder. (commits `bed70f7` → `4d01d5f`, 5 steps.)
+  pytest: 18 passing. Full constructor rollout deferred to M3b.
 
 ## Reference oracle
 
@@ -126,39 +134,105 @@ canonical source. Concretely:
   of 50+ hexagon-clang ELFs; SLEIGH disassembly listings byte-identical
   to llvm-objdump output for the M1+M2+M2b mnemonic subset.
 
-### M3 -- Packet-atomic write semantics + HVX vector lift
+### M3 spike -- Packet-atomic write semantics architectural foundation (COMPLETE)
 
-- **Packet-atomic semantics**: every constructor in a packet writes to
-  a shadow copy (`R0_shadow`..`R31_shadow`, `V0_shadow`.., `P0_shadow`..)
-  which a Java analyzer pass (`HexagonAnalyzer.java`) commits to the real
-  register file at packet end. This is the structural fix to the SLEIGH/
-  VLIW mismatch documented in NSA Ghidra issue #315.
-- **HVX vector lift**: real operand model -- attach V0..V31 to the Vd/Vs/Vt
-  token fields and lift the canonical HVX ops (vmem, vmpy, vrmpy, vlut,
-  vshuff, vfadd, vfsub, vfmpy, vlut16, vgather, vscatter, vcvt_bf) to
-  bit-correct SLEIGH semantics instead of opaque `HvxVectorOp()`
-  pcodeops.
-- **Duplex (parse=00) splitting**: decode two 16-bit ops in a single
-  32-bit word as separate listing entries.
-- **Estimated constructors**: ~150 HVX + duplex pairs.
+Landed in 5 commits:
+
+- **Step 1** (`bed70f7`): shadow register file in `hexagon_base.sinc` --
+  `sR0..sR31` (32 × 4-byte GPR shadows at offset 0x800) plus `sP0..sP3`
+  (4 × 1-byte predicate shadows). Coexists with the existing register
+  bank without offset overlap.
+- **Step 2** (`f138a4b`): SLEIGH macros `pkt_write_reg(shadow_dst, value)`
+  and `pkt_write_pred(shadow_dst, value)` in `hexagon_base.sinc`. The
+  "deferred-ness" is just routing writes to shadows; the actual commit
+  happens via the analyzer pass at parse=11.
+- **Step 3** (`f2b288c`): proof-of-concept routing applied to the
+  `A2_add` constructor in `hexagon_alu.sinc`. Writes go through
+  `pkt_write_reg(sRd, Rs + Rt)` plus `emit_packet_end_if(parse)`.
+  All other M1/M2 constructors retain their direct-write form pending
+  M3b rollout.
+- **Step 4** (`06e8163`): analyzer commit pass in `HexagonAnalyzer.java`
+  walks each packet at parse=11 / parse=00 boundaries, identifies
+  shadow registers written, and emits `HEX_COMMIT_PACKET` post-comments
+  + "Hexagon CommitPacket" bookmarks listing the `sR -> R` commits.
+  Implementation is scan-and-emit (not conservative-all) but only
+  recognises the `A2_add` POC pattern; M3b broadens this to a
+  table-driven lookup. Added `HexCommitPacket` pcodeop to
+  `hexagon_base.sinc` as the future P-code injection hook.
+- **Step 5** (`4d01d5f`): regression tests at `tests/test_packet_atomic.py`
+  covering the canonical `{ add R0,R1,R2 ; add R3,R0,R0 }` packet --
+  parse bits, register fields, shadow-target decode, dedup, and the
+  expected `[R0=sR0, R3=sR3]` commit list. Full headless-Ghidra import
+  + listing-comment inspection is documented as a manual verification
+  step for now; the in-process tests cover everything that doesn't
+  require a JVM round-trip.
+
+This is the structural fix to the SLEIGH/VLIW mismatch documented in
+NSA Ghidra issue #315. The spike validates the design end-to-end on a
+single constructor; the full rollout to ~58 remaining M1/M2
+constructors is M3b.
+
+### M3b -- Roll out shadow-write routing across the M1/M2 constructor set
+
+- Migrate every direct write (`Rd = ...`, `Pv = ...`) in
+  `hexagon_alu.sinc`, `hexagon_memory.sinc`, `hexagon_flow.sinc`,
+  `hexagon_predicate.sinc`, and `hexagon_misc.sinc` to use
+  `pkt_write_reg(sRd, ...)` / `pkt_write_pred(sPv, ...)`.
+- Replace the analyzer's POC-only `decodeShadowWriteTarget` with a
+  table-driven dispatch keyed on iclass + opcode partition (`A_*`,
+  `S_*`, `M_*`, `L_*`, `J_*`, `Y_*` per LLVM `HexagonInstrFormats.td`).
+- Replace the textual `HEX_COMMIT_PACKET` post-comment with real
+  injected P-code via Ghidra's pcode-injection library so the
+  decompiler sees genuine `R = sR` moves rather than a comment.
+- **Estimated constructors touched**: ~58 (M1 + M2 set).
+- **Acceptance criteria**:
+  - Every M1/M2 constructor in `docs/opcodes.csv` routes through
+    `pkt_write_reg` / `pkt_write_pred`.
+  - Synthetic packet test: writing to R0 in slot N and reading R0 in
+    slot M (N<M, same packet) reads the pre-packet value, verified
+    end-to-end via headless Ghidra decompile.
+  - `sleigh -a` PASS for 5/5 variants; pytest green.
+- **Blockers**: pcode-injection plumbing needs an `InstructionPCodeOverride`
+  callback wired into `HexagonAnalyzer`. M3b should also formalise the
+  Pq_w pair-write idiom for `combine`-style writes that produce a
+  paired Rdd.
+
+### M3c -- HVX vector lift
+
+- Real operand model -- attach V0..V31 to the Vd/Vs/Vt token fields and
+  lift the canonical HVX ops (vmem, vmpy, vrmpy, vlut, vshuff, vfadd,
+  vfsub, vfmpy, vlut16, vgather, vscatter, vcvt_bf) to bit-correct
+  SLEIGH semantics instead of opaque `HvxVectorOp()` pcodeops.
+- HVX writes must use the shadow-write idiom from M3a (analogous
+  `sV0..sV31` shadow vectors will be added in M3c step 1).
+- **Estimated constructors**: ~100 HVX.
 - **LLVM file citations**:
   - `HexagonInstrInfoV66.td` (HVX V6_v* classes).
   - `HexagonInstrInfoV68.td` (HVX float V6_vf*).
   - `HexagonInstrInfoV69.td` (gather/scatter V6_vgather, V6_vscatter).
-  - `HexagonDepDecoders.cpp` (duplex 16+16 split tables).
-- **Acceptance criteria**:
-  - 100% disassembly of a real Snapdragon `cdsp.mbn` (zero UNKNOWN
-    slots on scalar + HVX).
-  - Decompile output for a known FFT kernel matches the source-level
-    butterfly structure (visual inspection by analyst).
-  - Synthetic packet test: writing to R0 in slot N and reading R0 in
-    slot M (N<M, same packet) reads the pre-packet value.
-- **Test corpus needed**: 5+ Snapdragon cDSP `.so` blobs; FFT,
-  convolution, NN-inference kernels.
-- **Blockers**: shadow-register modelling needs a working analyzer-
-  level lifter (Java) that walks the post-disassembly P-code AST and
-  reorders writes to packet boundaries. Shadow registers themselves
-  must be added to `hexagon_base.sinc`.
+
+### M3d -- Duplex (parse=00) splitting
+
+- Decode two 16-bit ops in a single 32-bit word as separate listing
+  entries. Currently treated as one 32-bit slot.
+- **Estimated constructors**: ~50 duplex pairs.
+- **LLVM file citation**: `HexagonDepDecoders.cpp` (duplex 16+16 split
+  tables).
+- **Acceptance**: every parse=00 word produces two listing entries,
+  each carrying its own shadow-write routing.
+
+### M3 acceptance summary
+
+M3 is the umbrella for packet-atomic write semantics + HVX/duplex. The
+spike (M3a) is shipped; M3b/M3c/M3d are the production rollout. M3
+overall is "complete" once **all five** of:
+
+- M3a (spike) -- DONE
+- M3b (M1/M2 rollout) -- pending
+- M3c (HVX vector lift) -- pending
+- M3d (duplex split) -- pending
+- A real Snapdragon `cdsp.mbn` import shows zero UNKNOWN slots on
+  scalar + HVX, with packet semantics correct.
 
 ### M4 -- HMX matrix tile model
 
