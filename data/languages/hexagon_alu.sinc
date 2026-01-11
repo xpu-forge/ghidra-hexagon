@@ -39,44 +39,44 @@
 }
 
 # sub(Rd, Rt, Rs) -- LLVM A2_sub (note operand order: Rs is subtrahend)
-:Rd5"=sub("Rt5","Rs5")" is iclass=0xF & op_alu_form=0 & op_alu_func=1 & Rd5 & Rs5 & Rt5 & parse {
-    Rd5 = Rt5 - Rs5;
+:Rd5"=sub("Rt5","Rs5")" is iclass=0xF & op_alu_form=0 & op_alu_func=1 & Rd5 & sRd5 & Rs5 & Rt5 & parse {
+    pkt_write_reg(sRd5, Rt5 - Rs5);
     emit_packet_end_if(parse);
 }
 
 # and(Rd, Rs, Rt) -- LLVM A2_and
-:Rd5"=and("Rs5","Rt5")" is iclass=0xF & op_alu_form=0 & op_alu_func=2 & Rd5 & Rs5 & Rt5 & parse {
-    Rd5 = Rs5 & Rt5;
+:Rd5"=and("Rs5","Rt5")" is iclass=0xF & op_alu_form=0 & op_alu_func=2 & Rd5 & sRd5 & Rs5 & Rt5 & parse {
+    pkt_write_reg(sRd5, Rs5 & Rt5);
     emit_packet_end_if(parse);
 }
 
 # or(Rd, Rs, Rt) -- LLVM A2_or
-:Rd5"=or("Rs5","Rt5")" is iclass=0xF & op_alu_form=0 & op_alu_func=3 & Rd5 & Rs5 & Rt5 & parse {
-    Rd5 = Rs5 | Rt5;
+:Rd5"=or("Rs5","Rt5")" is iclass=0xF & op_alu_form=0 & op_alu_func=3 & Rd5 & sRd5 & Rs5 & Rt5 & parse {
+    pkt_write_reg(sRd5, Rs5 | Rt5);
     emit_packet_end_if(parse);
 }
 
 # xor(Rd, Rs, Rt) -- LLVM A2_xor
-:Rd5"=xor("Rs5","Rt5")" is iclass=0xF & op_alu_form=0 & op_alu_func=4 & Rd5 & Rs5 & Rt5 & parse {
-    Rd5 = Rs5 ^ Rt5;
+:Rd5"=xor("Rs5","Rt5")" is iclass=0xF & op_alu_form=0 & op_alu_func=4 & Rd5 & sRd5 & Rs5 & Rt5 & parse {
+    pkt_write_reg(sRd5, Rs5 ^ Rt5);
     emit_packet_end_if(parse);
 }
 
 # neg(Rd, Rs) -- LLVM A2_neg, alias for Rd = sub(#0, Rs)
-:Rd5"=neg("Rs5")" is iclass=0xF & op_alu_form=0 & op_alu_func=5 & Rd5 & Rs5 & parse {
-    Rd5 = -Rs5;
+:Rd5"=neg("Rs5")" is iclass=0xF & op_alu_form=0 & op_alu_func=5 & Rd5 & sRd5 & Rs5 & parse {
+    pkt_write_reg(sRd5, -Rs5);
     emit_packet_end_if(parse);
 }
 
 # not(Rd, Rs) -- LLVM A2_not, alias for Rd = xor(Rs, #-1)
-:Rd5"=not("Rs5")" is iclass=0xF & op_alu_form=0 & op_alu_func=6 & Rd5 & Rs5 & parse {
-    Rd5 = ~Rs5;
+:Rd5"=not("Rs5")" is iclass=0xF & op_alu_form=0 & op_alu_func=6 & Rd5 & sRd5 & Rs5 & parse {
+    pkt_write_reg(sRd5, ~Rs5);
     emit_packet_end_if(parse);
 }
 
 # Rd = Rs (transfer / move) -- LLVM A2_tfr
-:Rd5"="Rs5 is iclass=0xF & op_alu_form=0 & op_alu_func=7 & Rd5 & Rs5 & parse {
-    Rd5 = Rs5;
+:Rd5"="Rs5 is iclass=0xF & op_alu_form=0 & op_alu_func=7 & Rd5 & sRd5 & Rs5 & parse {
+    pkt_write_reg(sRd5, Rs5);
     emit_packet_end_if(parse);
 }
 
@@ -86,15 +86,15 @@
 # ----------------------------------------------------------------------------
 
 # add(Rd, Rs, #s8) -- LLVM A2_addi (form with 8-bit immediate)
-:Rd5"=add("Rs5",#"^s8^")" is iclass=0xF & op_alu_form=1 & op_alu_func=0 & Rd5 & Rs5 & s8 & parse {
-    Rd5 = Rs5 + s8;
+:Rd5"=add("Rs5",#"^s8^")" is iclass=0xF & op_alu_form=1 & op_alu_func=0 & Rd5 & sRd5 & Rs5 & s8 & parse {
+    pkt_write_reg(sRd5, Rs5 + s8);
     emit_packet_end_if(parse);
 }
 
 # Rd = #s16 (transfer immediate) -- LLVM A2_tfrsi
 # ICLASS=0x7 carries the constant-extender + transfer-immediate family.
-:Rd5"=#"^s16 is iclass=0x7 & op_alu_form=0 & op_alu_func=0 & Rd5 & s16 & parse {
-    Rd5 = s16;
+:Rd5"=#"^s16 is iclass=0x7 & op_alu_form=0 & op_alu_func=0 & Rd5 & sRd5 & s16 & parse {
+    pkt_write_reg(sRd5, s16);
     emit_packet_end_if(parse);
 }
 
@@ -102,8 +102,8 @@
 # ICLASS=0xE -- XTYPE_M (multiplier) family.
 # mpyi(Rd, Rs, Rt) -- LLVM M2_mpyi, 32x32 -> low 32 multiply.
 # ----------------------------------------------------------------------------
-:Rd5"=mpyi("Rs5","Rt5")" is iclass=0xE & op_alu_form=0 & op_alu_func=0 & Rd5 & Rs5 & Rt5 & parse {
-    Rd5 = Rs5 * Rt5;
+:Rd5"=mpyi("Rs5","Rt5")" is iclass=0xE & op_alu_form=0 & op_alu_func=0 & Rd5 & sRd5 & Rs5 & Rt5 & parse {
+    pkt_write_reg(sRd5, Rs5 * Rt5);
     emit_packet_end_if(parse);
 }
 
@@ -113,20 +113,20 @@
 # ----------------------------------------------------------------------------
 
 # asl(Rd, Rs, Rt) -- arithmetic shift left -- LLVM S2_asl_r_r
-:Rd5"=asl("Rs5","Rt5")" is iclass=0xF & op_alu_form=2 & op_alu_func=0 & Rd5 & Rs5 & Rt5 & parse {
-    Rd5 = Rs5 << Rt5;
+:Rd5"=asl("Rs5","Rt5")" is iclass=0xF & op_alu_form=2 & op_alu_func=0 & Rd5 & sRd5 & Rs5 & Rt5 & parse {
+    pkt_write_reg(sRd5, Rs5 << Rt5);
     emit_packet_end_if(parse);
 }
 
 # asr(Rd, Rs, Rt) -- arithmetic shift right -- LLVM S2_asr_r_r
-:Rd5"=asr("Rs5","Rt5")" is iclass=0xF & op_alu_form=2 & op_alu_func=1 & Rd5 & Rs5 & Rt5 & parse {
-    Rd5 = Rs5 s>> Rt5;
+:Rd5"=asr("Rs5","Rt5")" is iclass=0xF & op_alu_form=2 & op_alu_func=1 & Rd5 & sRd5 & Rs5 & Rt5 & parse {
+    pkt_write_reg(sRd5, Rs5 s>> Rt5);
     emit_packet_end_if(parse);
 }
 
 # lsr(Rd, Rs, Rt) -- logical shift right -- LLVM S2_lsr_r_r
-:Rd5"=lsr("Rs5","Rt5")" is iclass=0xF & op_alu_form=2 & op_alu_func=2 & Rd5 & Rs5 & Rt5 & parse {
-    Rd5 = Rs5 >> Rt5;
+:Rd5"=lsr("Rs5","Rt5")" is iclass=0xF & op_alu_form=2 & op_alu_func=2 & Rd5 & sRd5 & Rs5 & Rt5 & parse {
+    pkt_write_reg(sRd5, Rs5 >> Rt5);
     emit_packet_end_if(parse);
 }
 
@@ -138,8 +138,10 @@
 # the pair-write. Real pair-register write requires an attach on a Rdd table
 # (R1:R0, R3:R2, ...) which M2 of the roadmap introduces.
 # ----------------------------------------------------------------------------
-:Rd5"=combine("Rs5","Rt5")" is iclass=0xF & op_alu_form=3 & op_alu_func=0 & Rd5 & Rs5 & Rt5 & parse {
-    # TODO: write pair (Rd5+1 = Rs5; Rd5 = Rt5). Currently writes low half only.
-    Rd5 = Rt5;
+:Rd5"=combine("Rs5","Rt5")" is iclass=0xF & op_alu_form=3 & op_alu_func=0 & Rd5 & sRd5 & Rs5 & Rt5 & parse {
+    # TODO: write pair (Rd5+1 = Rs5; Rd5 = Rt5). Currently writes low half only
+    # via the shadow register file. M3c pair-write idiom will extend this to
+    # produce two shadow writes (sRd5+1, sRd5).
+    pkt_write_reg(sRd5, Rt5);
     emit_packet_end_if(parse);
 }
