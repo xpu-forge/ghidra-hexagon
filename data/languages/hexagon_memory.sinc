@@ -49,30 +49,33 @@
 
 # ----------------------------------------------------------------------------
 # Bare-base loads (form=1): Rd = memw(Rs) and width variants -- kept from M1.
+# Loads write Rd, so they route through pkt_write_reg(sRd5, ...) per the M3b
+# rollout. Stores below do not write Rd; they touch only memory and the
+# packet-atomic shadow file is not involved.
 # ----------------------------------------------------------------------------
-:Rd5"=memw("Rs5")" is iclass=0xA & op_alu_form=1 & op_alu_func=0 & Rd5 & Rs5 & parse {
-    Rd5 = *[ram]:4 Rs5;
+:Rd5"=memw("Rs5")" is iclass=0xA & op_alu_form=1 & op_alu_func=0 & Rd5 & sRd5 & Rs5 & parse {
+    pkt_write_reg(sRd5, *[ram]:4 Rs5);
     emit_packet_end_if(parse);
 }
 
-:Rd5"=memuh("Rs5")" is iclass=0xA & op_alu_form=1 & op_alu_func=1 & Rd5 & Rs5 & parse {
-    Rd5 = zext(*[ram]:2 Rs5);
+:Rd5"=memuh("Rs5")" is iclass=0xA & op_alu_form=1 & op_alu_func=1 & Rd5 & sRd5 & Rs5 & parse {
+    pkt_write_reg(sRd5, zext(*[ram]:2 Rs5));
     emit_packet_end_if(parse);
 }
 
-:Rd5"=memub("Rs5")" is iclass=0xA & op_alu_form=1 & op_alu_func=2 & Rd5 & Rs5 & parse {
-    Rd5 = zext(*[ram]:1 Rs5);
+:Rd5"=memub("Rs5")" is iclass=0xA & op_alu_form=1 & op_alu_func=2 & Rd5 & sRd5 & Rs5 & parse {
+    pkt_write_reg(sRd5, zext(*[ram]:1 Rs5));
     emit_packet_end_if(parse);
 }
 
 # Signed half/byte loads (memh / memb without 'u' prefix sign-extend).
-:Rd5"=memh("Rs5")" is iclass=0xA & op_alu_form=1 & op_alu_func=3 & Rd5 & Rs5 & parse {
-    Rd5 = sext(*[ram]:2 Rs5);
+:Rd5"=memh("Rs5")" is iclass=0xA & op_alu_form=1 & op_alu_func=3 & Rd5 & sRd5 & Rs5 & parse {
+    pkt_write_reg(sRd5, sext(*[ram]:2 Rs5));
     emit_packet_end_if(parse);
 }
 
-:Rd5"=memb("Rs5")" is iclass=0xA & op_alu_form=1 & op_alu_func=4 & Rd5 & Rs5 & parse {
-    Rd5 = sext(*[ram]:1 Rs5);
+:Rd5"=memb("Rs5")" is iclass=0xA & op_alu_form=1 & op_alu_func=4 & Rd5 & sRd5 & Rs5 & parse {
+    pkt_write_reg(sRd5, sext(*[ram]:1 Rs5));
     emit_packet_end_if(parse);
 }
 
@@ -122,33 +125,33 @@
 #   L2_loadrub_io  -- Rd = memub(Rs + #s11_0)   (zero-extend)
 # ----------------------------------------------------------------------------
 
-:Rd5"=memw("Rs5"+#"^s8^")" is iclass=0xA & op_alu_form=3 & op_alu_func=0 & Rd5 & Rs5 & s8 & parse {
+:Rd5"=memw("Rs5"+#"^s8^")" is iclass=0xA & op_alu_form=3 & op_alu_func=0 & Rd5 & sRd5 & Rs5 & s8 & parse {
     local ea:4 = Rs5 + s8;
-    Rd5 = *[ram]:4 ea;
+    pkt_write_reg(sRd5, *[ram]:4 ea);
     emit_packet_end_if(parse);
 }
 
-:Rd5"=memuh("Rs5"+#"^s8^")" is iclass=0xA & op_alu_form=3 & op_alu_func=1 & Rd5 & Rs5 & s8 & parse {
+:Rd5"=memuh("Rs5"+#"^s8^")" is iclass=0xA & op_alu_form=3 & op_alu_func=1 & Rd5 & sRd5 & Rs5 & s8 & parse {
     local ea:4 = Rs5 + s8;
-    Rd5 = zext(*[ram]:2 ea);
+    pkt_write_reg(sRd5, zext(*[ram]:2 ea));
     emit_packet_end_if(parse);
 }
 
-:Rd5"=memub("Rs5"+#"^s8^")" is iclass=0xA & op_alu_form=3 & op_alu_func=2 & Rd5 & Rs5 & s8 & parse {
+:Rd5"=memub("Rs5"+#"^s8^")" is iclass=0xA & op_alu_form=3 & op_alu_func=2 & Rd5 & sRd5 & Rs5 & s8 & parse {
     local ea:4 = Rs5 + s8;
-    Rd5 = zext(*[ram]:1 ea);
+    pkt_write_reg(sRd5, zext(*[ram]:1 ea));
     emit_packet_end_if(parse);
 }
 
-:Rd5"=memh("Rs5"+#"^s8^")" is iclass=0xA & op_alu_form=3 & op_alu_func=3 & Rd5 & Rs5 & s8 & parse {
+:Rd5"=memh("Rs5"+#"^s8^")" is iclass=0xA & op_alu_form=3 & op_alu_func=3 & Rd5 & sRd5 & Rs5 & s8 & parse {
     local ea:4 = Rs5 + s8;
-    Rd5 = sext(*[ram]:2 ea);
+    pkt_write_reg(sRd5, sext(*[ram]:2 ea));
     emit_packet_end_if(parse);
 }
 
-:Rd5"=memb("Rs5"+#"^s8^")" is iclass=0xA & op_alu_form=3 & op_alu_func=4 & Rd5 & Rs5 & s8 & parse {
+:Rd5"=memb("Rs5"+#"^s8^")" is iclass=0xA & op_alu_form=3 & op_alu_func=4 & Rd5 & sRd5 & Rs5 & s8 & parse {
     local ea:4 = Rs5 + s8;
-    Rd5 = sext(*[ram]:1 ea);
+    pkt_write_reg(sRd5, sext(*[ram]:1 ea));
     emit_packet_end_if(parse);
 }
 
@@ -165,8 +168,8 @@
 # Modeled as plain load/store here; the analyzer pass annotates ordering.
 # ----------------------------------------------------------------------------
 
-:Rd5"=memw_locked("Rs5")" is iclass=0x3 & op_alu_form=0 & op_alu_func=0 & Rd5 & Rs5 & parse {
-    Rd5 = *[ram]:4 Rs5;
+:Rd5"=memw_locked("Rs5")" is iclass=0x3 & op_alu_form=0 & op_alu_func=0 & Rd5 & sRd5 & Rs5 & parse {
+    pkt_write_reg(sRd5, *[ram]:4 Rs5);
     emit_packet_end_if(parse);
 }
 
