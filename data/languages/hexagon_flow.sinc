@@ -36,9 +36,16 @@
 }
 
 # callr Rs -- indirect call (LLVM J2_callr). LR (r31) gets the return address.
+#
+# The LR write is packet-deferred via the shadow register file (sr31). On
+# Hexagon, control-flow instructions are always end-of-packet, so the
+# observable effect is identical to a direct r31 write; routing through the
+# shadow keeps the decompiler's view of the packet uniform with M3b. The
+# `call` operator still transfers control via the architectural target Rs5
+# -- the indirect target read is unaffected by shadowing.
 :"callr "Rs5 is iclass=0x5 & op_alu_form=0 & op_alu_func=1 & Rs5 & parse {
     emit_packet_end_if(parse);
-    r31 = inst_next;
+    pkt_write_reg(sr31, inst_next);
     call [Rs5];
 }
 
@@ -69,9 +76,12 @@ relTarget: reloc is s16 [ reloc = inst_start + (s16 * 4); ] {
 }
 
 # call #r22:2 -- LLVM J2_call. LR (r31) gets the post-packet return address.
+#
+# As with callr above, the LR write routes through the shadow register
+# file (sr31) so that an intra-packet read of R31 sees the pre-packet value.
 :"call "relTarget is iclass=0x5 & op_alu_form=1 & op_alu_func=5 & s16 & parse & relTarget {
     emit_packet_end_if(parse);
-    r31 = inst_next;
+    pkt_write_reg(sr31, inst_next);
     call relTarget;
 }
 
