@@ -270,6 +270,7 @@ define token instr(32)
     Pu2      = (9,10)     # predicate read field 1
     Pv2      = (5,6)      # predicate read field 2
     Pd2      = (0,1)      # predicate destination field
+    sPd2     = (0,1)      # shadow predicate destination (M3 packet-atomic)
 
     s5       = (5,9)      # signed 5-bit immediate (shift counts, small consts)
     u5       = (5,9)      # unsigned 5-bit immediate
@@ -298,6 +299,12 @@ attach variables [ sRd5 ] [
     sr8  sr9  sr10 sr11 sr12 sr13 sr14 sr15
     sr16 sr17 sr18 sr19 sr20 sr21 sr22 sr23
     sr24 sr25 sr26 sr27 sr28 sr29 sr30 sr31
+];
+
+# Shadow predicate attach: same bit position as Pd2, but writes route to the
+# sp* predicate shadows. Used by cmp* constructors under pkt_write_pred.
+attach variables [ sPd2 ] [
+    sp0 sp1 sp2 sp3
 ];
 
 # ----------------------------------------------------------------------------
