@@ -3,6 +3,13 @@
 #
 # Covers: pause, barrier, syncht, dcfetch, trap0, trap1. These live in
 # ICLASS=0x6 (CR family for hints) and ICLASS=0x5 (J family for trap).
+#
+# M3b shadow-write rollout: NONE of the constructors below write a GPR or
+# predicate register. They all dispatch to opaque pcodeops (Pause / Barrier
+# / DcFetch / Trap) whose register effects are not visible to the SLEIGH
+# layer. There is therefore nothing to route through pkt_write_reg /
+# pkt_write_pred in this file. Documented here for grep-completeness with
+# the rest of the M3b commits.
 # ============================================================================
 
 # pause(#u8) -- low-power hint (LLVM Y2_pause).
