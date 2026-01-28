@@ -2,7 +2,9 @@ package hexagon;
 
 import java.util.ArrayList;
 import java.util.BitSet;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import ghidra.app.services.AbstractAnalyzer;
 import ghidra.app.services.AnalysisPriority;
@@ -101,8 +103,10 @@ public class HexagonAnalyzer extends AbstractAnalyzer {
 
         // M3 spike: track shadow registers written in the current packet so
         // we can emit a scan-and-emit commit list at packet end. Bit i set
-        // means sR<i> was written by some slot in this packet.
+        // in pendingGprShadows means sR<i> was written by some slot in this
+        // packet; bit i in pendingPredShadows means sP<i> was written.
         BitSet pendingGprShadows = new BitSet(32);
+        BitSet pendingPredShadows = new BitSet(4);
 
         try {
             Address addr = set.getMinAddress();
@@ -127,16 +131,11 @@ public class HexagonAnalyzer extends AbstractAnalyzer {
                 }
                 packetSlotCount++;
 
-                // M3 spike: identify constructors that write through the
-                // shadow register file (scan-and-emit). Currently only the
-                // A2_add POC constructor (iclass=F, op_alu_form=0,
-                // op_alu_func=0) is wired through pkt_write_reg, so we
-                // detect that pattern explicitly. M3b will broaden to
-                // every constructor that uses the macro.
-                int slotShadow = decodeShadowWriteTarget(word);
-                if (slotShadow >= 0) {
-                    pendingGprShadows.set(slotShadow);
-                }
+                // M3b: table-driven dispatch -- decode the slot's shadow
+                // writes (GPR and/or predicate) from the (iclass, form,
+                // func) key into the M3b dispatch table.
+                decodeShadowWriteTargets(word, pendingGprShadows,
+                                         pendingPredShadows);
 
                 // Hardware-loop setup detection.
                 // Heuristic: ICLASS=0110 (0x6) with sub_op bits matching loop0/loop1.
@@ -178,14 +177,17 @@ public class HexagonAnalyzer extends AbstractAnalyzer {
                         + (parse == 0b00 ? "(duplex) " : "")
                         + "--- ");
 
-                    // M3 spike commit pass: at packet end, emit the list of
-                    // sR*->R* commits required to give the rest of the
-                    // program a packet-atomic view of register writes.
-                    if (!pendingGprShadows.isEmpty()) {
+                    // M3b commit pass: at packet end, emit the list of
+                    // sR*->R* and sP*->P* commits required to give the rest
+                    // of the program a packet-atomic view of register
+                    // writes.
+                    if (!pendingGprShadows.isEmpty()
+                            || !pendingPredShadows.isEmpty()) {
                         emitCommitPassAnnotation(listing, bookmarks, addr,
-                            pendingGprShadows);
+                            pendingGprShadows, pendingPredShadows);
                     }
                     pendingGprShadows.clear();
+                    pendingPredShadows.clear();
 
                     packetSlotCount = 0;
                     packetStart = null;
@@ -206,31 +208,131 @@ public class HexagonAnalyzer extends AbstractAnalyzer {
     }
 
     /**
-     * Return the GPR shadow index (0..31) written by this slot, or -1 if
-     * the slot does not route through pkt_write_reg in the current SLEIGH
-     * spec.
+     * Describes which shadow register (and how to extract the index from
+     * the encoding) a given (iclass, form, func) constructor key writes.
      *
-     * <p>For the M3 spike, only the A2_add constructor is wired through
-     * pkt_write_reg. The encoding is:
-     *
-     * <pre>
-     *   iclass         = (word >>> 28) & 0xF       == 0xF
-     *   op_alu_form    = (word >>> 25) & 0x7       == 0
-     *   op_alu_func    = (word >>> 21) & 0xF       == 0
-     *   Rd5            = word & 0x1F               (shadow index)
-     * </pre>
-     *
-     * <p>M3b will rebuild this as a table lookup keyed on (iclass, form,
-     * func) once the macro is rolled out across the constructor set.
+     * <p>{@link Kind#GPR_RD5} means the shadow target is sR<Rd5> where
+     * Rd5 is bits [0..4] of the encoded word. {@link Kind#PRED_PD2}
+     * means the target is sP<Pd2> where Pd2 is bits [0..1].
+     * {@link Kind#GPR_FIXED} means the target is a fixed sR<index>
+     * independent of any operand bits (used by call / callr which always
+     * write sr31).
      */
-    private int decodeShadowWriteTarget(int word) {
+    enum Kind {
+        GPR_RD5,
+        PRED_PD2,
+        GPR_FIXED,
+    }
+
+    static final class ShadowSpec {
+        final Kind kind;
+        final int fixedIndex;   // meaningful only for GPR_FIXED
+
+        ShadowSpec(Kind kind) { this(kind, -1); }
+        ShadowSpec(Kind kind, int fixedIndex) {
+            this.kind = kind;
+            this.fixedIndex = fixedIndex;
+        }
+    }
+
+    /**
+     * Build the (iclass, form, func) -> ShadowSpec dispatch table. The
+     * key is packed as (iclass << 8) | (form << 4) | func to keep the
+     * map dense and human-readable.
+     *
+     * <p>Sources are the M3b rollout commits across the topic .sinc files:
+     * any constructor that uses pkt_write_reg(sRd5, ...) registers as
+     * GPR_RD5; the call/callr constructors register as GPR_FIXED(31);
+     * the cmp.* constructors register as PRED_PD2.
+     */
+    private static final Map<Integer, ShadowSpec> SHADOW_DISPATCH = buildDispatch();
+
+    private static Map<Integer, ShadowSpec> buildDispatch() {
+        Map<Integer, ShadowSpec> m = new HashMap<>();
+
+        // --- hexagon_alu.sinc: ICLASS=0xF rrr ALU (add/sub/and/or/xor/neg/not/tfr) ---
+        for (int func = 0; func <= 7; func++) {
+            m.put(key(0xF, 0, func), new ShadowSpec(Kind.GPR_RD5));
+        }
+        // hexagon_alu.sinc: ICLASS=0xF form=1 func=0 addi
+        m.put(key(0xF, 1, 0), new ShadowSpec(Kind.GPR_RD5));
+        // hexagon_alu.sinc: ICLASS=0xF form=2 func=0..2 shifts (asl/asr/lsr)
+        for (int func = 0; func <= 2; func++) {
+            m.put(key(0xF, 2, func), new ShadowSpec(Kind.GPR_RD5));
+        }
+        // hexagon_alu.sinc: ICLASS=0xF form=3 func=0 combine (low half)
+        m.put(key(0xF, 3, 0), new ShadowSpec(Kind.GPR_RD5));
+        // hexagon_alu.sinc: ICLASS=0x7 form=0 func=0 transfer-immediate
+        m.put(key(0x7, 0, 0), new ShadowSpec(Kind.GPR_RD5));
+        // hexagon_alu.sinc: ICLASS=0xE form=0 func=0 mpyi
+        m.put(key(0xE, 0, 0), new ShadowSpec(Kind.GPR_RD5));
+
+        // --- hexagon_memory.sinc: ICLASS=0xA form=1 func=0..4 bare-base loads ---
+        for (int func = 0; func <= 4; func++) {
+            m.put(key(0xA, 1, func), new ShadowSpec(Kind.GPR_RD5));
+        }
+        // hexagon_memory.sinc: ICLASS=0xA form=3 func=0..4 indexed loads
+        for (int func = 0; func <= 4; func++) {
+            m.put(key(0xA, 3, func), new ShadowSpec(Kind.GPR_RD5));
+        }
+        // hexagon_memory.sinc: ICLASS=0x3 form=0 func=0 memw_locked
+        m.put(key(0x3, 0, 0), new ShadowSpec(Kind.GPR_RD5));
+
+        // --- hexagon_flow.sinc: callr and call write sr31 (LR) ---
+        m.put(key(0x5, 0, 1), new ShadowSpec(Kind.GPR_FIXED, 31));   // callr Rs
+        m.put(key(0x5, 1, 5), new ShadowSpec(Kind.GPR_FIXED, 31));   // call #r22
+
+        // --- hexagon_predicate.sinc: predicated transfers and cmp.* ---
+        // ICLASS=0xB form=0 func=0/1 predicated transfer if(Pv)/if(!Pv) Rd=Rs
+        m.put(key(0xB, 0, 0), new ShadowSpec(Kind.GPR_RD5));
+        m.put(key(0xB, 0, 1), new ShadowSpec(Kind.GPR_RD5));
+        // ICLASS=0xB form=1 func=0..2 cmp.eq / cmp.gt / cmp.gtu
+        for (int func = 0; func <= 2; func++) {
+            m.put(key(0xB, 1, func), new ShadowSpec(Kind.PRED_PD2));
+        }
+
+        return m;
+    }
+
+    private static int key(int iclass, int form, int func) {
+        return ((iclass & 0xF) << 8) | ((form & 0x7) << 4) | (func & 0xF);
+    }
+
+    /**
+     * Decode the slot's shadow writes from the encoded instruction word
+     * and set the corresponding bits in the per-packet accumulator
+     * BitSets. A slot may write at most one shadow register (GPR or
+     * predicate) under the M3b model; the dispatch table is keyed on
+     * (iclass, form, func) which is what the SLEIGH constructors
+     * disambiguate on.
+     *
+     * <p>This replaces the M3-spike single-constructor decoder
+     * with a table-driven lookup that mirrors the SLEIGH pkt_write_reg /
+     * pkt_write_pred rollout. The table is the canonical source of truth
+     * for "which constructors are shadow-routed"; M3c will extend it for
+     * HVX vector shadows.
+     */
+    private void decodeShadowWriteTargets(int word,
+                                          BitSet gprShadows,
+                                          BitSet predShadows) {
         int iclass = (word >>> 28) & 0xF;
         int form = (word >>> 25) & 0x7;
         int func = (word >>> 21) & 0xF;
-        if (iclass == 0xF && form == 0 && func == 0) {
-            return word & 0x1F;
+        ShadowSpec spec = SHADOW_DISPATCH.get(key(iclass, form, func));
+        if (spec == null) {
+            return;
         }
-        return -1;
+        switch (spec.kind) {
+            case GPR_RD5:
+                gprShadows.set(word & 0x1F);
+                break;
+            case PRED_PD2:
+                predShadows.set(word & 0x3);
+                break;
+            case GPR_FIXED:
+                gprShadows.set(spec.fixedIndex);
+                break;
+        }
     }
 
     /**
@@ -238,25 +340,32 @@ public class HexagonAnalyzer extends AbstractAnalyzer {
      * packet-end slot and drop a structured bookmark. The textual form is:
      *
      * <pre>
-     *   HEX_COMMIT_PACKET: R3 = sR3; R5 = sR5
+     *   HEX_COMMIT_PACKET: R3 = sR3; R5 = sR5; P0 = sP0
      * </pre>
      *
-     * <p>M3b replaces this with real injected P-code via Ghidra's
-     * pcode-inject mechanism (the HexCommitPacket pcodeop hook is
-     * already declared in hexagon_base.sinc).
+     * <p>GPR commits print first (in numeric order), then predicate
+     * commits. M3b step 7 (deferred) replaces this with real injected
+     * P-code via Ghidra's pcode-inject mechanism (the HexCommitPacket
+     * pcodeop hook is already declared in hexagon_base.sinc).
      */
     private void emitCommitPassAnnotation(Listing listing,
                                           BookmarkManager bookmarks,
                                           Address packetEndAddr,
-                                          BitSet shadows) {
+                                          BitSet gprShadows,
+                                          BitSet predShadows) {
         List<String> commits = new ArrayList<>();
-        for (int i = shadows.nextSetBit(0); i >= 0; i = shadows.nextSetBit(i + 1)) {
+        for (int i = gprShadows.nextSetBit(0); i >= 0;
+             i = gprShadows.nextSetBit(i + 1)) {
             commits.add("R" + i + " = sR" + i);
+        }
+        for (int i = predShadows.nextSetBit(0); i >= 0;
+             i = predShadows.nextSetBit(i + 1)) {
+            commits.add("P" + i + " = sP" + i);
         }
         String body = String.join("; ", commits);
         String comment =
             "; HEX_COMMIT_PACKET: " + body
-            + "  (M3 packet-atomic commit -- " + commits.size()
+            + "  (M3b packet-atomic commit -- " + commits.size()
             + " shadow write" + (commits.size() == 1 ? "" : "s") + ")";
         // Append to any existing post-comment we already set (the packet-end
         // marker comment goes first; commit list follows on its own line).
