@@ -19,6 +19,15 @@ Current state:
   taken hints and `.new` predicate forms), direct + indirect call. 18
   new constructors in `hexagon_memory.sinc` and `hexagon_flow.sinc`.
   (commit `d53b22e`)
+- **M3b in progress** (Phase 6): pkt_write_reg/pkt_write_pred
+  rolled out across all 5 topic .sinc files (alu, memory, flow, predicate,
+  misc) in commits bed70f7..38ef859, plus a table-driven analyzer
+  dispatch (`decodeShadowWriteTargets`) in commit 9fcbc51 supporting
+  both GPR and predicate shadow tracking. Step 7 (real pcode injection
+  via Ghidra's InstructionPCodeOverride library) is deferred — the
+  current textual HEX_COMMIT_PACKET post-comment is functional but
+  not yet decompiler-visible.
+
 - **M3 spike complete**: shadow register file (`sR0..sR31`, `sP0..sP3`),
   `pkt_write_reg` / `pkt_write_pred` SLEIGH macros, proof-of-concept
   routing on `A2_add`, analyzer commit-pass that emits
