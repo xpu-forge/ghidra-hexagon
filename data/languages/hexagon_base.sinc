@@ -277,6 +277,21 @@ define token instr(32)
     s8       = (5,12)     # signed 8-bit immediate (ALU r=#imm)
     s16      = (5,20)     # signed 16-bit immediate (loop/branch targets)
     u16      = (5,20)     # unsigned 16-bit immediate
+
+    # ----- HVX (Hexagon Vector Extensions) operand fields -----
+    # Vector destination V0..V31 in the Rd5 slot (bits 0..4).
+    Vd5      = (0,4)
+    # Vector source 1 V0..V31 in the Rs5 slot (bits 16..20).
+    Vu5      = (16,20)
+    # Vector source 2 V0..V31 in the Rt5 slot (bits 8..12).
+    Vv5      = (8,12)
+    # Vector predicate destination Q0..Q3 in bits 0..1.
+    Qd2      = (0,1)
+    # Vector predicate source Q0..Q3 (bits 9..10, aliasing Pu2).
+    Qu2      = (9,10)
+    # Element-type selector for typed HVX ops (vadd/vsub/vcmp): 0=.b 1=.h 2=.w
+    # Encoded in op_lo low bits (5..6). Two bits = 4 type slots; we use 0..2.
+    vetype   = (5,6)
 ;
 
 # Convenience attach: print operand names for the canonical register tables.
@@ -305,6 +320,29 @@ attach variables [ sRd5 ] [
 # sp* predicate shadows. Used by cmp* constructors under pkt_write_pred.
 attach variables [ sPd2 ] [
     sp0 sp1 sp2 sp3
+];
+
+# ----------------------------------------------------------------------------
+# HVX attach tables.
+#
+# Vd5/Vu5/Vv5 share bit positions with Rd5/Rs5/Rt5; SLEIGH disambiguates per
+# constructor via the ICLASS=0x1 / op_alu_form match. The attach simply
+# remaps the 5-bit index to v0..v31 for display + register binding.
+#
+# Qu2/Qd2 share bit positions with Pu2/Pd2 (and sPd2) and map the 2-bit index
+# to q0..q3. We use Qu2 as both the read predicate (in vmux) and the destination
+# in vcmp (when the constructor selects Qd2 the same numeric value addresses
+# the same register; the two aliases differ only in the field's encoded bits).
+# ----------------------------------------------------------------------------
+attach variables [ Vd5 Vu5 Vv5 ] [
+    v0  v1  v2  v3  v4  v5  v6  v7
+    v8  v9  v10 v11 v12 v13 v14 v15
+    v16 v17 v18 v19 v20 v21 v22 v23
+    v24 v25 v26 v27 v28 v29 v30 v31
+];
+
+attach variables [ Qd2 Qu2 ] [
+    q0 q1 q2 q3
 ];
 
 # ----------------------------------------------------------------------------
