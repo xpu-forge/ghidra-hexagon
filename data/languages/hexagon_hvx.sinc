@@ -1,18 +1,47 @@
 # ============================================================================
-# Hexagon Vector Extensions (HVX) -- scaffold constructors.
+# Hexagon Vector Extensions (HVX) -- real-semantics constructors (M3c).
 #
-# HVX lives in ICLASS=0x1 of the Hexagon scalar encoding. Real HVX instructions
-# add an extension prefix word in some packets and use the V0..V31 register
-# file. Modeling the full HVX V-register operand attach is M3 work; for now
-# every HVX op lifts to the HvxVectorOp() pcodeop so the listing shows the
-# correct mnemonic and downstream analysis can flag the slot as HVX.
+# HVX adds 32 vector data registers (V0..V31) and 4 vector predicate registers
+# (Q0..Q3) on top of the scalar Hexagon core. On V60-V62 vectors are 512 bits
+# (64 bytes); on V66+ they are 1024 bits (128 bytes). This module models the
+# canonical V66+ 128-byte vector ("128B mode"), which is what all modern
+# Snapdragon cDSP firmware uses.
 #
-# Sub-opcode allocation (this scaffold's encoding scheme, not real):
-#   0x0 vmem        0x1 vshuff      0x2 vlut32     0x3 vrmpy
-#   0x4 vfadd*      0x5 vfsub*      0x6 vfmpy*     0x7 vlut16*  (* = V68+)
-#   0x8 vgather*    0x9 vscatter*   0xA vcvt_bf*   0xB v_to_hmx* (* = V69/V73/V75)
+# HVX instructions live in ICLASS=0x1 of the Hexagon encoding. The previous
+# scaffold (M3a) lifted every HVX op to the opaque HvxVectorOp() pcodeop with
+# no operand attach. M3c attaches real V0..V31 and Q0..Q3 register operands
+# and emits proper SLEIGH semantics in stages (vector load/store first, then
+# arithmetic, compare, mux, shift, multiply).
+#
+# Sub-opcode allocation (M3c assignment -- not the real Hexagon V73 PRM layout;
+# real bit-exact disambiguation is a follow-on task and tracked in PLAN.md):
+#
+#   form=0       legacy scaffold (vmem/vshuff/vlut32/vrmpy/vf*/vgather/...)
+#   form=1       vector load/store: V = vmem(R), vmem(R) = V (+ unaligned)
+#   form=2       vector arithmetic (added in a later commit)
+#   form=3       vector compare to Q (added in a later commit)
+#   form=4       vector predicated select / mux (added in a later commit)
+#   form=5       vector shifts (added in a later commit)
+#   form=6       vector integer multiply / splat (added in a later commit)
+#
+# The vetype field (bits 5..6) carries the element-type selector for typed
+# constructors and is introduced together with the arithmetic family.
+#
+# Vector reads/writes are NOT routed through the M3b shadow register file.
+# A vector intra-packet read-after-write is rare in legitimate HVX code (each
+# vector op consumes a slot's worth of bandwidth and the compiler avoids
+# RAW within a packet); when it does occur a future M3d pass can extend the
+# shadow file with sV0..sV31. For now V writes go directly to the V register.
 # ============================================================================
 
+# ----------------------------------------------------------------------------
+# Legacy scaffold constructors (M3a).
+#
+# These remain at form=0 because earlier analyzer passes and downstream
+# tooling watch for HvxVectorOp() to flag HVX-using slots. Replacing them
+# would break the M3a fixtures; the new real-semantics constructors below
+# live at form>=1 so they do not collide.
+# ----------------------------------------------------------------------------
 :"vmem" is iclass=0x1 & op_alu_form=0 & op_alu_func=0 & parse {
     HvxVectorOp();
     emit_packet_end_if(parse);
@@ -30,5 +59,51 @@
 
 :"vrmpy" is iclass=0x1 & op_alu_form=0 & op_alu_func=3 & parse {
     HvxVectorOp();
+    emit_packet_end_if(parse);
+}
+
+# ============================================================================
+# M3c step 1: vector load/store.
+# ============================================================================
+
+# ----------------------------------------------------------------------------
+# Vector load/store (form=1).
+#
+# LLVM citations:
+#   V6_vL32b_ai        V = vmem(Rs+#s4)          aligned 128B load
+#   V6_vL32Ub_ai       V = vmemu(Rs+#s4)         unaligned 128B load
+#   V6_vS32b_ai        vmem(Rs+#s4) = V          aligned 128B store
+#   V6_vS32Ub_ai       vmemu(Rs+#s4) = V         unaligned 128B store
+#
+# For M3c the immediate offset is omitted (always #0); the real V73 PRM
+# encoding splits the s4 offset across the Rt5 / op_lo bit ranges in ways
+# that vary by op-mode (cache/no-cache, .new, .tmp). Modeling that bit-exact
+# is M3c-followon.
+#
+# Encoding (M3c carve):
+#   iclass=0x1, op_alu_form=1
+#     op_alu_func=0  V = vmem(Rs)
+#     op_alu_func=1  vmem(Rs) = V
+#     op_alu_func=2  V = vmemu(Rs)
+#     op_alu_func=3  vmemu(Rs) = V
+# ----------------------------------------------------------------------------
+
+:Vd5"=vmem("Rs5")" is iclass=0x1 & op_alu_form=1 & op_alu_func=0 & Vd5 & Rs5 & parse {
+    Vd5 = *[ram]:128 Rs5;
+    emit_packet_end_if(parse);
+}
+
+:"vmem("Rs5")="Vu5 is iclass=0x1 & op_alu_form=1 & op_alu_func=1 & Vu5 & Rs5 & parse {
+    *[ram]:128 Rs5 = Vu5;
+    emit_packet_end_if(parse);
+}
+
+:Vd5"=vmemu("Rs5")" is iclass=0x1 & op_alu_form=1 & op_alu_func=2 & Vd5 & Rs5 & parse {
+    Vd5 = *[ram]:128 Rs5;
+    emit_packet_end_if(parse);
+}
+
+:"vmemu("Rs5")="Vu5 is iclass=0x1 & op_alu_form=1 & op_alu_func=3 & Vu5 & Rs5 & parse {
+    *[ram]:128 Rs5 = Vu5;
     emit_packet_end_if(parse);
 }
