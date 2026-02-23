@@ -107,3 +107,91 @@
     *[ram]:128 Rs5 = Vu5;
     emit_packet_end_if(parse);
 }
+
+# ============================================================================
+# M3c step 2: vector arithmetic + logical ops.
+# ============================================================================
+
+# ----------------------------------------------------------------------------
+# Element-type display token. The vetype field (bits 5..6) prints as the
+# Hexagon ".b" / ".h" / ".w" suffix. Slot 3 is reserved (no ".d" yet --
+# 64-bit-per-lane HVX is a V68+ extension and is left for follow-on work).
+# ----------------------------------------------------------------------------
+ETSUFFIX: ".b" is vetype=0 { }
+ETSUFFIX: ".h" is vetype=1 { }
+ETSUFFIX: ".w" is vetype=2 { }
+
+# ----------------------------------------------------------------------------
+# Vector arithmetic (form=2).
+#
+# LLVM citations:
+#   V6_vaddb / vaddh / vaddw    V = vadd(V,V).{b,h,w}
+#   V6_vsubb / vsubh / vsubw    V = vsub(V,V).{b,h,w}
+#   V6_vand / vor / vxor        V = vand/vor/vxor(V,V)
+#   V6_vnot                     V = vnot(V)
+#   V6_vavgub / vavgh / vavgw   V = vavg(V,V).<et>
+#   V6_vabsdiffub / ...         V = vabsdiff(V,V).<et>  (lifted as HvxVectorOp)
+#
+# SLEIGH does not natively split a 128B vector into lane-typed elements, so
+# the arithmetic below operates on the full vector as a single 1024-bit
+# integer. The lane-typing is preserved in the printed mnemonic via the
+# ETSUFFIX subtable; downstream analyzers that need lane-precise SSA
+# (decompiler vector intrinsics) get to see the .b/.h/.w suffix and can
+# elaborate the per-lane semantic from there.
+#
+# Encoding (M3c carve):
+#   iclass=0x1, op_alu_form=2
+#     func=0 + vetype  V = vadd(V,V).<et>
+#     func=1 + vetype  V = vsub(V,V).<et>
+#     func=2           V = vand(V,V)
+#     func=3           V = vor(V,V)
+#     func=4           V = vxor(V,V)
+#     func=5           V = vnot(V)
+#     func=6 + vetype  V = vavg(V,V).<et>
+#     func=7 + vetype  V = vabsdiff(V,V).<et>
+# ----------------------------------------------------------------------------
+
+:Vd5"=vadd("Vu5","Vv5")"ETSUFFIX is iclass=0x1 & op_alu_form=2 & op_alu_func=0 & Vd5 & Vu5 & Vv5 & ETSUFFIX & parse {
+    Vd5 = Vu5 + Vv5;
+    emit_packet_end_if(parse);
+}
+
+:Vd5"=vsub("Vu5","Vv5")"ETSUFFIX is iclass=0x1 & op_alu_form=2 & op_alu_func=1 & Vd5 & Vu5 & Vv5 & ETSUFFIX & parse {
+    Vd5 = Vu5 - Vv5;
+    emit_packet_end_if(parse);
+}
+
+:Vd5"=vand("Vu5","Vv5")" is iclass=0x1 & op_alu_form=2 & op_alu_func=2 & Vd5 & Vu5 & Vv5 & parse {
+    Vd5 = Vu5 & Vv5;
+    emit_packet_end_if(parse);
+}
+
+:Vd5"=vor("Vu5","Vv5")" is iclass=0x1 & op_alu_form=2 & op_alu_func=3 & Vd5 & Vu5 & Vv5 & parse {
+    Vd5 = Vu5 | Vv5;
+    emit_packet_end_if(parse);
+}
+
+:Vd5"=vxor("Vu5","Vv5")" is iclass=0x1 & op_alu_form=2 & op_alu_func=4 & Vd5 & Vu5 & Vv5 & parse {
+    Vd5 = Vu5 ^ Vv5;
+    emit_packet_end_if(parse);
+}
+
+:Vd5"=vnot("Vu5")" is iclass=0x1 & op_alu_form=2 & op_alu_func=5 & Vd5 & Vu5 & parse {
+    Vd5 = ~Vu5;
+    emit_packet_end_if(parse);
+}
+
+:Vd5"=vavg("Vu5","Vv5")"ETSUFFIX is iclass=0x1 & op_alu_form=2 & op_alu_func=6 & Vd5 & Vu5 & Vv5 & ETSUFFIX & parse {
+    # Approximate average as (a + b) >> 1 -- real HVX uses lane-typed
+    # rounding modes that SLEIGH cannot express without a pcodeop, but the
+    # SSA-visible "sum then shift" is what intrinsic propagation needs.
+    Vd5 = (Vu5 + Vv5) >> 1;
+    emit_packet_end_if(parse);
+}
+
+:Vd5"=vabsdiff("Vu5","Vv5")"ETSUFFIX is iclass=0x1 & op_alu_form=2 & op_alu_func=7 & Vd5 & Vu5 & Vv5 & ETSUFFIX & parse {
+    # Lift to opaque HvxVectorOp -- absolute-difference per lane needs a
+    # signed-magnitude lane op that SLEIGH cannot express on the full vector.
+    HvxVectorOp();
+    emit_packet_end_if(parse);
+}
