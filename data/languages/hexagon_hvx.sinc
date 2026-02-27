@@ -195,3 +195,53 @@ ETSUFFIX: ".w" is vetype=2 { }
     HvxVectorOp();
     emit_packet_end_if(parse);
 }
+
+# ============================================================================
+# M3c step 3: vector compare into Q (vector predicate) register.
+# ============================================================================
+
+# ----------------------------------------------------------------------------
+# Vector compare into Q register (form=3).
+#
+# LLVM citations:
+#   V6_veqb / V6_veqh / V6_veqw    Q = vcmp.eq(V,V).{b,h,w}
+#   V6_vgtb / V6_vgth / V6_vgtw    Q = vcmp.gt(V,V).{b,h,w}   (signed)
+#   V6_vgtub / V6_vgtuh / V6_vgtuw Q = vcmp.gtu(V,V).{b,h,w}  (unsigned)
+#
+# Each comparison produces a lane-wise mask. SLEIGH cannot express the
+# per-lane bool reduction on a 1024-bit vector cleanly, so the constructor
+# falls back to HvxVectorOp() with a coarse summary Q = zext(cmp) so
+# the predicate's dataflow is at least visible. The Qd2 attach surfaces the
+# destination predicate so analyses can track which Q register was written.
+#
+# Encoding (M3c carve):
+#   iclass=0x1, op_alu_form=3
+#     func=0 + vetype   Q = vcmp.eq(V,V).<et>
+#     func=1 + vetype   Q = vcmp.gt(V,V).<et>    (signed)
+#     func=2 + vetype   Q = vcmp.gtu(V,V).<et>   (unsigned)
+#     func=3            Q = vcmp.any(V,V)        catch-all "any lane diff"
+# ----------------------------------------------------------------------------
+
+:Qd2"=vcmp.eq("Vu5","Vv5")"ETSUFFIX is iclass=0x1 & op_alu_form=3 & op_alu_func=0 & Qd2 & Vu5 & Vv5 & ETSUFFIX & parse {
+    HvxVectorOp();
+    Qd2 = zext(Vu5 == Vv5);
+    emit_packet_end_if(parse);
+}
+
+:Qd2"=vcmp.gt("Vu5","Vv5")"ETSUFFIX is iclass=0x1 & op_alu_form=3 & op_alu_func=1 & Qd2 & Vu5 & Vv5 & ETSUFFIX & parse {
+    HvxVectorOp();
+    Qd2 = zext(Vu5 s> Vv5);
+    emit_packet_end_if(parse);
+}
+
+:Qd2"=vcmp.gtu("Vu5","Vv5")"ETSUFFIX is iclass=0x1 & op_alu_form=3 & op_alu_func=2 & Qd2 & Vu5 & Vv5 & ETSUFFIX & parse {
+    HvxVectorOp();
+    Qd2 = zext(Vu5 > Vv5);
+    emit_packet_end_if(parse);
+}
+
+:Qd2"=vcmp.any("Vu5","Vv5")" is iclass=0x1 & op_alu_form=3 & op_alu_func=3 & Qd2 & Vu5 & Vv5 & parse {
+    HvxVectorOp();
+    Qd2 = zext(Vu5 != Vv5);
+    emit_packet_end_if(parse);
+}
