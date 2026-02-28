@@ -245,3 +245,53 @@ ETSUFFIX: ".w" is vetype=2 { }
     Qd2 = zext(Vu5 != Vv5);
     emit_packet_end_if(parse);
 }
+
+# ============================================================================
+# M3c step 4: vector predicated select / mux.
+# ============================================================================
+
+# ----------------------------------------------------------------------------
+# Vector predicated select / mux (form=4).
+#
+# LLVM citations:
+#   V6_vmux            V = vmux(Q, V, V)
+#   V6_vand_qv         V = vand(Q, V)         -- predicate-gated AND
+#   V6_vor_qv          V = vor (Q, V)         -- predicate-gated OR
+#
+# Real semantics: per-lane select from Vu5 (where Q bit=1) or Vv5 (where
+# Q bit=0). Modeled here as a coarse "any-lane" if-then-else on the whole
+# vector: when Qu2 != 0 the result is Vu5, else Vv5. The bit-precise per-
+# lane mask logic is a future intrinsic pcodeop.
+#
+# Encoding (M3c carve):
+#   iclass=0x1, op_alu_form=4
+#     func=0   V = vmux(Q, V, V)
+#     func=1   V = vand(Q, V)        -- predicate-gated AND
+#     func=2   V = vor (Q, V)        -- predicate-gated OR (HvxVectorOp lift)
+# ----------------------------------------------------------------------------
+
+:Vd5"=vmux("Qu2","Vu5","Vv5")" is iclass=0x1 & op_alu_form=4 & op_alu_func=0 & Vd5 & Qu2 & Vu5 & Vv5 & parse {
+    if (Qu2 == 0) goto <else>;
+    Vd5 = Vu5;
+    goto <done>;
+    <else>
+    Vd5 = Vv5;
+    <done>
+    emit_packet_end_if(parse);
+}
+
+:Vd5"=vand("Qu2","Vu5")" is iclass=0x1 & op_alu_form=4 & op_alu_func=1 & Vd5 & Qu2 & Vu5 & parse {
+    if (Qu2 == 0) goto <zero>;
+    Vd5 = Vu5;
+    goto <done>;
+    <zero>
+    Vd5 = 0;
+    <done>
+    emit_packet_end_if(parse);
+}
+
+:Vd5"=vor("Qu2","Vu5")" is iclass=0x1 & op_alu_form=4 & op_alu_func=2 & Vd5 & Qu2 & Vu5 & parse {
+    HvxVectorOp();
+    Vd5 = Vu5;
+    emit_packet_end_if(parse);
+}
