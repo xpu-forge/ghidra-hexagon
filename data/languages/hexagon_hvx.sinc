@@ -295,3 +295,77 @@ ETSUFFIX: ".w" is vetype=2 { }
     Vd5 = Vu5;
     emit_packet_end_if(parse);
 }
+
+# ============================================================================
+# M3c step 5: vector shifts (form=5), integer multiply (form=6), splat.
+# ============================================================================
+
+# ----------------------------------------------------------------------------
+# Vector shifts (form=5).
+#
+# LLVM citations:
+#   V6_vaslh / V6_vaslw   V = vasl(V,V).{h,w}
+#   V6_vasrh / V6_vasrw   V = vasr(V,V).{h,w}   (arithmetic / sign-extending)
+#   V6_vlsrh / V6_vlsrw   V = vlsr(V,V).{h,w}   (logical / zero-filling)
+#
+# Whole-vector shift semantics are coarse approximations: SLEIGH shifts the
+# entire 1024-bit register by the (per-lane) shift count read from Vv5.
+# Real lane-typed shifts need a pcodeop; the .h / .w suffix in the printed
+# mnemonic preserves enough for intrinsic recognition.
+#
+# Encoding (M3c carve):
+#   iclass=0x1, op_alu_form=5
+#     func=0 + vetype   V = vasl(V,V).<et>     (left shift)
+#     func=1 + vetype   V = vasr(V,V).<et>     (arithmetic right)
+#     func=2 + vetype   V = vlsr(V,V).<et>     (logical right)
+# ----------------------------------------------------------------------------
+
+:Vd5"=vasl("Vu5","Vv5")"ETSUFFIX is iclass=0x1 & op_alu_form=5 & op_alu_func=0 & Vd5 & Vu5 & Vv5 & ETSUFFIX & parse {
+    Vd5 = Vu5 << Vv5;
+    emit_packet_end_if(parse);
+}
+
+:Vd5"=vasr("Vu5","Vv5")"ETSUFFIX is iclass=0x1 & op_alu_form=5 & op_alu_func=1 & Vd5 & Vu5 & Vv5 & ETSUFFIX & parse {
+    Vd5 = Vu5 s>> Vv5;
+    emit_packet_end_if(parse);
+}
+
+:Vd5"=vlsr("Vu5","Vv5")"ETSUFFIX is iclass=0x1 & op_alu_form=5 & op_alu_func=2 & Vd5 & Vu5 & Vv5 & ETSUFFIX & parse {
+    Vd5 = Vu5 >> Vv5;
+    emit_packet_end_if(parse);
+}
+
+# ----------------------------------------------------------------------------
+# Vector integer multiply + splat (form=6).
+#
+# LLVM citations:
+#   V6_vmpyh / V6_vmpyw       V = vmpy (V,V).{h,w}
+#   V6_vmpyuh / V6_vmpyuw     V = vmpyu(V,V).{h,w}
+#   V6_lvsplatw / lvsplath    V = vsplat(Rs).<et>     (broadcast scalar)
+#
+# Modeled as a whole-vector multiply; lane-precise wide-multiply (which
+# doubles the bit width per lane) is a follow-on pcodeop. vsplat is modeled
+# as a zero-extension of the scalar source -- preserves dataflow of the
+# broadcast scalar without lane replication.
+#
+# Encoding (M3c carve):
+#   iclass=0x1, op_alu_form=6
+#     func=0 + vetype   V = vmpy (V,V).<et>     (signed lane multiply)
+#     func=1 + vetype   V = vmpyu(V,V).<et>     (unsigned lane multiply)
+#     func=2 + vetype   V = vsplat(Rs).<et>     (scalar broadcast)
+# ----------------------------------------------------------------------------
+
+:Vd5"=vmpy("Vu5","Vv5")"ETSUFFIX is iclass=0x1 & op_alu_form=6 & op_alu_func=0 & Vd5 & Vu5 & Vv5 & ETSUFFIX & parse {
+    Vd5 = Vu5 * Vv5;
+    emit_packet_end_if(parse);
+}
+
+:Vd5"=vmpyu("Vu5","Vv5")"ETSUFFIX is iclass=0x1 & op_alu_form=6 & op_alu_func=1 & Vd5 & Vu5 & Vv5 & ETSUFFIX & parse {
+    Vd5 = Vu5 * Vv5;
+    emit_packet_end_if(parse);
+}
+
+:Vd5"=vsplat("Rs5")"ETSUFFIX is iclass=0x1 & op_alu_form=6 & op_alu_func=2 & Vd5 & Rs5 & ETSUFFIX & parse {
+    Vd5 = zext(Rs5);
+    emit_packet_end_if(parse);
+}
