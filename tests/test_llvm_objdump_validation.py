@@ -105,6 +105,33 @@ def _objdump(elf_path: Path) -> str:
     return r.stdout
 
 
+def _objdump_hvx(elf_path: Path) -> str:
+    """Run llvm-objdump on an HVX corpus ELF and return stdout.
+
+    HVX disassembly requires `--mcpu=hexagonv66 --mattr=+hvxv66,+hvx-length128b`
+    on top of the base hexagon triple; without those flags llvm-objdump
+    prints every HVX slot as `<unknown>` (the words decode correctly at the
+    raw level but the disassembler refuses to render the mnemonic).
+    """
+    assert LLVM_BIN is not None
+    r = subprocess.run(
+        [
+            str(LLVM_BIN / "llvm-objdump"),
+            "--triple=hexagon-unknown-unknown",
+            "--mcpu=hexagonv66",
+            "--mattr=+hvxv66,+hvx-length128b",
+            "-d",
+            str(elf_path),
+        ],
+        capture_output=True, text=True, timeout=30,
+    )
+    assert r.returncode == 0, (
+        f"llvm-objdump failed on {elf_path}:\n"
+        f"stdout:\n{r.stdout}\nstderr:\n{r.stderr}"
+    )
+    return r.stdout
+
+
 # ---------------------------------------------------------------------------
 # Sanity: every fixture exists and produces non-empty disassembly.
 # ---------------------------------------------------------------------------
@@ -115,6 +142,7 @@ CORPUS = [
     "m2_memory.o",
     "m2_branches.o",
     "m3_packets.o",
+    "m3c_hvx.o",
 ]
 
 
@@ -250,4 +278,62 @@ def test_m3_packets_intra_packet_raw() -> None:
     assert found_raw, (
         "Did not find the intra-packet RAW pattern "
         f"`{{ r0 = add(r1,r2); r3 = r0 }}` in m3 disasm:\n\n{out}"
+    )
+
+
+# ---------------------------------------------------------------------------
+# M3c: HVX corpus mnemonic coverage. HVX disassembly is gated on the +hvxv66
+# / +hvx-length128b mattr flags, so this section uses _objdump_hvx instead of
+# the plain _objdump helper.
+# ---------------------------------------------------------------------------
+
+M3C_HVX_MNEMONICS = [
+    "= vmem(",            # vector load
+    "vmem(",              # vector load + vector store both start with vmem(
+    "= vmemu(",           # unaligned vector load
+    "= vadd(",            # element-typed add (.b/.h/.w)
+    "= vsub(",
+    "= vand(",
+    "= vor(",
+    "= vxor(",
+    "= vnot(",
+    "= vcmp.eq(",         # vector compare into Q
+    "= vcmp.gt(",
+    "= vmux(",            # vector mux
+    "= vasl(",            # vector shifts
+    "= vmpyi(",           # vector multiply (lane-precise)
+    "= vsplat(",          # scalar broadcast
+    ".w",                 # element-type suffix appears at least once
+    ".h",
+    ".b",
+    "v0",                 # vector regs decode
+    "q0",                 # vector predicate regs decode
+]
+
+
+def test_m3c_hvx_mnemonics() -> None:
+    """Every HVX mnemonic the M3c corpus exercises must round-trip through
+    llvm-objdump (which is the validation oracle for this module). If a
+    mnemonic is missing, either the .s source drifted or the toolchain's
+    HVX disassembly support regressed."""
+    out = _objdump_hvx(CORPUS_ELF_DIR / "m3c_hvx.o")
+    missing = [m for m in M3C_HVX_MNEMONICS if m not in out]
+    assert not missing, (
+        f"m3c_hvx fixture missing expected HVX mnemonics: {missing}\n\n{out}"
+    )
+
+
+def test_m3c_hvx_packet_braces_balanced() -> None:
+    """Every single-slot HVX packet renders as `{ ... }` on one line; the
+    open and close brace counts must match exactly."""
+    out = _objdump_hvx(CORPUS_ELF_DIR / "m3c_hvx.o")
+    open_braces = out.count("{")
+    close_braces = out.count("}")
+    assert open_braces == close_braces, (
+        f"Unbalanced braces in m3c_hvx disasm: {open_braces} open vs "
+        f"{close_braces} close\n\n{out}"
+    )
+    # At least 18 distinct HVX slots (matches the .s source line count).
+    assert open_braces >= 18, (
+        f"Expected >=18 HVX packets in m3c_hvx, saw {open_braces}\n\n{out}"
     )
