@@ -12,9 +12,9 @@
 
 1. Source code is hosted on GitHub. The `main` branch has no branch
    protection rules.
-2. CI uses GitHub Actions. The `actions/*` and `softprops/action-gh-release`
-   actions are referenced by release tag, which upstream can move; the Trivy
-   action is pinned to a commit SHA.
+2. CI uses GitHub Actions. Every action (`actions/*`,
+   `softprops/action-gh-release`, Trivy) is pinned to a commit SHA, with the
+   release it corresponds to noted beside it.
 3. CI compiles every SLEIGH language and fails if any language listed in an
    `.ldefs` file has no compiled `.sla`. Ghidra is unpacked under
    `$RUNNER_TEMP`, outside the checkout, so it cannot end up in the zip.

@@ -145,13 +145,12 @@ Useful artifacts to mine:
 
 ## CI
 
-`.github/workflows/ci.yml` runs on push/PR:
+`.github/workflows/ci.yml` runs on push and pull request: Python lint
+(black/flake8/isort), `gradle buildExtension`, `sleigh -a data/languages`
+followed by a check that every language in the `.ldefs` has its `.sla`,
+pytest, and a Trivy filesystem scan. The lint and test steps are advisory
+(`|| true`).
 
-- Python lint (black/flake8/isort) — currently lenient (`|| true`).
-- Java build via `gradle buildExtension`.
-- `sleigh -a data/languages` to validate the SLEIGH module.
-- Pytest for `tests/`.
-- Trivy filesystem scan.
-
-`.github/workflows/release.yml` runs on `v*` tags and creates a GitHub
-release with the extension ZIP and SHA256SUMS.
+`.github/workflows/release.yml` runs on `v*` tags and publishes the
+extension ZIP, a CycloneDX SBOM and SHA256SUMS. See
+[docs/SUPPLY_CHAIN.md](docs/SUPPLY_CHAIN.md) for details.

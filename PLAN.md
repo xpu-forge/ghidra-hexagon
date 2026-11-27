@@ -13,16 +13,15 @@ Current state:
   `hexagon_hmx.sinc`).
 - **M1 complete**: 41 real scalar-ALU + memory + flow + predicate + misc
   constructors using the scaffold's `op_alu_form` / `op_alu_func`
-  disambiguation. See `docs/opcodes.csv`. (commit `27eb0db`)
+  disambiguation. See `docs/opcodes.csv`.
 - **M2 complete**: scalar memory with immediate offsets, atomic load/
   store variants, unconditional + predicated jumps (including taken/not-
   taken hints and `.new` predicate forms), direct + indirect call. 18
   new constructors in `hexagon_memory.sinc` and `hexagon_flow.sinc`.
-  (commit `d53b22e`)
 - **M3b in progress** (Phase 6): pkt_write_reg/pkt_write_pred
   rolled out across all 5 topic .sinc files (alu, memory, flow, predicate,
-  misc) in commits bed70f7..38ef859, plus a table-driven analyzer
-  dispatch (`decodeShadowWriteTargets`) in commit 9fcbc51 supporting
+  misc), plus a table-driven analyzer
+  dispatch (`decodeShadowWriteTargets`) supporting
   both GPR and predicate shadow tracking. Step 7 (real pcode injection
   via Ghidra's InstructionPCodeOverride library) is deferred — the
   current textual HEX_COMMIT_PACKET post-comment is functional but
@@ -33,7 +32,7 @@ Current state:
   routing on `A2_add`, analyzer commit-pass that emits
   `HEX_COMMIT_PACKET` post-comments + bookmarks at each parse=11
   boundary, and a regression test mirroring the analyzer's
-  shadow-target decoder. (commits `bed70f7` → `4d01d5f`, 5 steps.)
+  shadow-target decoder. (5 steps.)
   pytest: 18 passing. Full constructor rollout deferred to M3b.
 
 ## Reference oracle
@@ -81,7 +80,7 @@ canonical source. Concretely:
 - Acceptance: `sleigh -a` => `5 languages successfully compiled`;
   pytest test_sleigh_compile.py PASS; opcodes.csv covers every M1
   mnemonic with an LLVM-* source tag.
-- **Status: SHIPPED in commit 27eb0db.**
+- **Status: SHIPPED.**
 
 ### M2 -- Scalar memory with offsets + branches (parse-bit-aware)
 
@@ -147,20 +146,20 @@ canonical source. Concretely:
 
 Landed in 5 commits:
 
-- **Step 1** (`bed70f7`): shadow register file in `hexagon_base.sinc` --
+- **Step 1**: shadow register file in `hexagon_base.sinc` --
   `sR0..sR31` (32 × 4-byte GPR shadows at offset 0x800) plus `sP0..sP3`
   (4 × 1-byte predicate shadows). Coexists with the existing register
   bank without offset overlap.
-- **Step 2** (`f138a4b`): SLEIGH macros `pkt_write_reg(shadow_dst, value)`
+- **Step 2**: SLEIGH macros `pkt_write_reg(shadow_dst, value)`
   and `pkt_write_pred(shadow_dst, value)` in `hexagon_base.sinc`. The
   "deferred-ness" is just routing writes to shadows; the actual commit
   happens via the analyzer pass at parse=11.
-- **Step 3** (`f2b288c`): proof-of-concept routing applied to the
+- **Step 3**: proof-of-concept routing applied to the
   `A2_add` constructor in `hexagon_alu.sinc`. Writes go through
   `pkt_write_reg(sRd, Rs + Rt)` plus `emit_packet_end_if(parse)`.
   All other M1/M2 constructors retain their direct-write form pending
   M3b rollout.
-- **Step 4** (`06e8163`): analyzer commit pass in `HexagonAnalyzer.java`
+- **Step 4**: analyzer commit pass in `HexagonAnalyzer.java`
   walks each packet at parse=11 / parse=00 boundaries, identifies
   shadow registers written, and emits `HEX_COMMIT_PACKET` post-comments
   + "Hexagon CommitPacket" bookmarks listing the `sR -> R` commits.
@@ -168,7 +167,7 @@ Landed in 5 commits:
   recognises the `A2_add` POC pattern; M3b broadens this to a
   table-driven lookup. Added `HexCommitPacket` pcodeop to
   `hexagon_base.sinc` as the future P-code injection hook.
-- **Step 5** (`4d01d5f`): regression tests at `tests/test_packet_atomic.py`
+- **Step 5**: regression tests at `tests/test_packet_atomic.py`
   covering the canonical `{ add R0,R1,R2 ; add R3,R0,R0 }` packet --
   parse bits, register fields, shadow-target decode, dedup, and the
   expected `[R0=sR0, R3=sR3]` commit list. Full headless-Ghidra import

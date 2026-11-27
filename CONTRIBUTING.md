@@ -37,8 +37,9 @@ be tracked so that commercially licensed builds can exclude it.
 
 ## Sign your commits (DCO)
 
-Every commit must carry a `Signed-off-by` line certifying the Developer
-Certificate of Origin 1.1 (reproduced below). Add it automatically with:
+Every commit in a pull request must carry a `Signed-off-by` line
+certifying the Developer Certificate of Origin 1.1 (reproduced below). Add
+it automatically with:
 
     git commit -s
 
