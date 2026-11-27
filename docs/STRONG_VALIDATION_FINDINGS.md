@@ -5,7 +5,8 @@ This document records what the **strong** decode-validation test
 compiled Hexagon SLEIGH grammar (via `analyzeHeadless`) against the
 llvm-objdump oracle, address-for-address, on the bundled corpus.
 
-It is the Hexagon analogue of the amdgpu/rvv strong-validation findings docs.
+It is the Hexagon analogue of the ghidra-amdgpu strong-validation findings
+doc.
 The bugs below are **NOT** whitelisted green; the corresponding corpus objects
 are marked `xfail(strict)` in the test so the suite stays green while the bugs
 stay loudly visible. When the grammar is fixed, the strict xfails will flip to

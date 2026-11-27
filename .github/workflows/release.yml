@@ -10,8 +10,10 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      id-token: write
-      attestations: write
+    env:
+      GHIDRA_VERSION: '12.0.4'
+      GHIDRA_DATE: '20260303'
+      GHIDRA_SHA256: 'c3b458661d69e26e203d739c0c82d143cc8a4a29d9e571f099c2cf4bda62a120'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -22,19 +24,48 @@ jobs:
         with:
           python-version: '3.12'
 
+      # Ghidra is unpacked under $RUNNER_TEMP, outside the checkout, so that
+      # buildExtension cannot package it into the extension zip.
       - name: Download Ghidra
         run: |
-          wget -q "https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_12.0.4_build/ghidra_12.0.4_PUBLIC_20260303.zip" -O ghidra.zip
+          cd "$RUNNER_TEMP"
+          wget -q "https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_${GHIDRA_VERSION}_build/ghidra_${GHIDRA_VERSION}_PUBLIC_${GHIDRA_DATE}.zip" -O ghidra.zip
+          echo "${GHIDRA_SHA256}  ghidra.zip" | sha256sum -c -
           unzip -q ghidra.zip
-          echo "GHIDRA_INSTALL_DIR=$(pwd)/ghidra_12.0.4_PUBLIC" >> $GITHUB_ENV
+          echo "GHIDRA_INSTALL_DIR=$RUNNER_TEMP/ghidra_${GHIDRA_VERSION}_PUBLIC" >> "$GITHUB_ENV"
+
+      # The extension zip must ship compiled .sla files; Ghidra cannot load a
+      # language without one.
+      - name: Compile every SLEIGH language
+        run: '"$GHIDRA_INSTALL_DIR/support/sleigh" -a data/languages'
+
+      - name: Check every language has a compiled .sla
+        run: |
+          status=0
+          count=0
+          for ldefs in data/languages/*.ldefs; do
+            for sla in $(grep -o 'slafile="[^"]*"' "$ldefs" | cut -d'"' -f2); do
+              count=$((count + 1))
+              if [ ! -s "data/languages/$sla" ]; then
+                echo "::error file=$ldefs::$sla was not produced by sleigh"
+                status=1
+              fi
+            done
+          done
+          [ "$count" -gt 0 ] || { echo "::error::no languages found in .ldefs"; status=1; }
+          echo "$count language(s) checked"
+          exit $status
 
       - name: Build extension
         run: gradle buildExtension
 
+      - name: Generate SBOM
+        run: python3 scripts/generate_sbom.py --version "${GITHUB_REF_NAME#v}" > dist/sbom.cdx.json
+
       - name: Generate SHA256 checksums
         run: |
           cd dist
-          sha256sum *.zip > SHA256SUMS
+          sha256sum *.zip sbom.cdx.json > SHA256SUMS
           cat SHA256SUMS
 
       - name: Create release
@@ -42,5 +73,6 @@ jobs:
         with:
           files: |
             dist/*.zip
+            dist/sbom.cdx.json
             dist/SHA256SUMS
           generate_release_notes: true

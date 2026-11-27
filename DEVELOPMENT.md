@@ -14,7 +14,8 @@
 7. Add binary to tests/corpus/ for regression
 ```
 
-`$GHIDRA_INSTALL_DIR=/opt/ghidra_12.0.4_PUBLIC`
+Set `$GHIDRA_INSTALL_DIR` to your Ghidra 12.0.4 (or later) install; the
+tests that need Ghidra skip when it is unset.
 
 ## Reference disassembler (oracle)
 

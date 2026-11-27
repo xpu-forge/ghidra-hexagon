@@ -7,9 +7,20 @@ For a reverse-engineering project that matters more than it does in most
 codebases, both for licence hygiene and so that anyone correcting an encoding
 knows what the original claim rested on.
 
+## Validation status
+
+This module is **not** fully validated against a reference disassembler.
+Encodings marked UNVALIDATED in the README and in `docs/opcodes.csv` are
+best-effort interpretations and should be treated as such.
+
+[docs/STRONG_VALIDATION_FINDINGS.md](docs/STRONG_VALIDATION_FINDINGS.md)
+records a diff of this grammar's output against `llvm-objdump` on the test
+corpus. At that revision base-mnemonic agreement was 0% on every corpus
+object, and only 10 of 73 corpus slots decoded to any instruction.
+
 ## Related projects
 
-Projects cited in the README, with their licences:
+Other projects covering the Hexagon ISA, with their licences:
 
 - [CUB3D/ghidra-hexagon-sleigh](https://github.com/CUB3D/ghidra-hexagon-sleigh) — GPL-3.0
 - [CUB3D/ghidra-plugin-hexagon-updated](https://github.com/CUB3D/ghidra-plugin-hexagon-updated)
@@ -20,12 +31,6 @@ Projects cited in the README, with their licences:
 ## Licence
 
 This module is AGPL-3.0-or-later; see LICENSE.
-
-## Validation status
-
-This module is **not** fully validated against a reference disassembler.
-Encodings marked UNVALIDATED in the README and in `docs/opcodes.csv` are
-best-effort interpretations and should be treated as such.
 
 ## Contributing
 

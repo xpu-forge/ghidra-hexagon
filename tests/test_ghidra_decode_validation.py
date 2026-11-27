@@ -77,9 +77,9 @@ MATCH_GATE = 0.90
 
 
 def _ghidra_dir() -> Optional[Path]:
-    g = os.environ.get(
-        "GHIDRA_INSTALL_DIR", "/opt/ghidra_12.0.4_PUBLIC"
-    )
+    g = os.environ.get("GHIDRA_INSTALL_DIR")
+    if not g:
+        return None
     return Path(g) if (Path(g) / "support" / "analyzeHeadless").is_file() else None
 
 

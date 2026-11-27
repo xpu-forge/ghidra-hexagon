@@ -6,26 +6,32 @@ scalar core, HVX (Hexagon Vector eXtensions), and HMX (Hexagon Matrix
 eXtensions). Covers V66/V68/V69/V73/V75, the Snapdragon cDSP/aDSP family
 shipping from the late 2010s through the 8 Gen 4 era.
 
-**Status: scaffold with real instruction stubs.** Unlike pure-stub processor
-modules, this repo populates the SLEIGH spec with real Hexagon mnemonics
-(`add`, `sub`, `mpy`, `combine`, `memw`, `memh`, `memb`, predicated forms,
-`jumpr`, `allocframe`, `dealloc_return`, `loop0`, `loop1`, `pause`, `barrier`,
+**Status: experimental; the decoder does not yet decode real Hexagon code
+correctly.** The SLEIGH spec carries real Hexagon mnemonics (`add`, `sub`,
+`mpy`, `combine`, `memw`, `memh`, `memb`, predicated forms, `jumpr`,
+`allocframe`, `dealloc_return`, `loop0`, `loop1`, `pause`, `barrier`,
 `dcfetch`, `vmem`, `vshuff`, `vlut32`, `vrmpy`, `mmpy`, …) derived from the
 public Qualcomm V73 Programmer's Reference Manual and LLVM's
-`llvm/lib/Target/Hexagon/` tables. Encodings are partially specified;
-the build compiles, the slots disassemble, packet boundaries are annotated,
-but full operand modelling and packet-atomic register-write semantics are
-not yet there.
+`llvm/lib/Target/Hexagon/` tables, and all five variants compile. But the
+encodings behind those mnemonics are mostly wrong or missing. Diffed against
+`llvm-objdump` on the test corpus, only 10 of 73 instruction slots decode to
+anything, and none of those decodes to the right instruction: base-mnemonic
+agreement is 0% on every corpus object. See
+[docs/STRONG_VALIDATION_FINDINGS.md](docs/STRONG_VALIDATION_FINDINGS.md) for
+the per-slot results. Packet boundaries are annotated by the analyzer, but
+packet-atomic register-write semantics are not modelled in p-code.
 
 | Generation | Variant ID              | Adds (vs. prior) | Status   |
 |------------|-------------------------|------------------|----------|
-| V66        | `Hexagon:LE:32:V66`     | scalar baseline + HVX 64B/128B | M1 ALU + HVX scaffold |
-| V68        | `Hexagon:LE:32:V68`     | HVX float (IEEE/half), permute ops | HVX float scaffold |
-| V69        | `Hexagon:LE:32:V69`     | HMX int matmul, vgather/vscatter polish | HMX int scaffold |
-| V73        | `Hexagon:LE:32:V73`     | HMX float (IEEE), bfloat conv | HMX fp scaffold |
-| V75        | `Hexagon:LE:32:V75`     | wider HMX, HVX-HMX bridge | wide HMX scaffold |
+| V66        | `Hexagon:LE:32:V66`     | scalar baseline + HVX 64B/128B | scaffold |
+| V68        | `Hexagon:LE:32:V68`     | HVX float (IEEE/half), permute ops | scaffold; corpus decode fails |
+| V69        | `Hexagon:LE:32:V69`     | HMX int matmul, vgather/vscatter polish | scaffold |
+| V73        | `Hexagon:LE:32:V73`     | HMX float (IEEE), bfloat conv | scaffold |
+| V75        | `Hexagon:LE:32:V75`     | wider HMX, HVX-HMX bridge | scaffold |
 
-All five variants pass `sleigh -a data/languages` with zero errors.
+All five variants pass `sleigh -a data/languages` with zero errors. Compiling
+is not decoding: the strong validation above ran the corpus through V68, and
+the scalar constructors it exercises are shared by every variant.
 See [PLAN.md](PLAN.md) for the M1-M5 milestone roadmap.
 
 ## The VLIW problem (read this first)
@@ -78,10 +84,10 @@ the packet story is solved:
    bookmarks at packet starts and pre/post comments at packet ends, and
    tags hardware-loop setup (`loop0`/`loop1`) with annotations identifying
    `SA0/LC0` and `SA1/LC1`.
-4. **Packet-atomic register-write semantics are NOT modelled.** A future
-   revision could introduce shadow-register pcodeops or a packet-aware
-   lifter pass that rewrites the p-code AST so all writes commit at packet
-   end. Until then, the decompiler may produce slightly-incorrect output
+4. **Packet-atomic register-write semantics are NOT modelled.** Shadow
+   registers and `pkt_write_*` macros exist, and the analyzer lists the
+   shadow-to-architectural commits at each packet end as a comment, but no
+   p-code performs those commits yet. Until then, the decompiler may produce slightly-incorrect output
    for kernels that intentionally read pre-packet register values while
    other slots clobber them — a small set of cases in practice, but real.
 
@@ -127,13 +133,13 @@ ghidra-hexagon/
 │   ├── hexagon_v73.slaspec          # adds HMX float-IEEE + bfloat conv
 │   └── hexagon_v75.slaspec          # wider HMX, HVX-HMX bridge
 ├── src/main/java/hexagon/
-│   ├── HexagonAnalyzer.java         # walks parse bits, annotates packets and hwloops
-│   └── HexagonLoader.java           # placeholder raw loader (TODO: EM_QDSP6 ELF detection)
+│   └── HexagonAnalyzer.java         # walks parse bits, annotates packets and hwloops
 ├── docs/
 │   ├── ENCODING.md                  # bit-layout reference
 │   ├── opcodes.csv                  # machine-readable opcode table
 │   ├── REFERENCES.md                # full citation list
 │   ├── RISK_ASSESSMENT.md           # security risk analysis
+│   ├── STRONG_VALIDATION_FINDINGS.md # grammar vs llvm-objdump diff results
 │   ├── STIG_CHECKLIST.md            # compliance checklist
 │   └── SUPPLY_CHAIN.md              # supply chain documentation
 ├── scripts/
@@ -144,17 +150,24 @@ ghidra-hexagon/
 │   ├── DecompileTest.java           # quick disasm+decompile smoke test
 │   ├── DisassembleAll.java          # force-disassemble at 4-byte alignment
 │   ├── DisassembleEntry.java        # disassemble from symbol/section entry points
+│   ├── DecodeDump.java              # force-decode every slot (strong validation)
 │   ├── decode_coverage.py           # coverage of known ICLASS values in a corpus
 │   ├── opcode_frequency.py          # ICLASS frequency report
 │   ├── validate_sleigh.sh           # one-liner sleigh validator
 │   ├── ci_test.sh                   # CI wrapper
+│   ├── validate_against_llvm.sh     # llvm-objdump oracle wrapper
+│   ├── dump_ghidra_disasm.sh        # headless Ghidra listing dump
 │   └── generate_sbom.py             # CycloneDX SBOM
 ├── tests/
 │   ├── conftest.py                  # pytest fixtures (synthetic packet + ELF)
 │   ├── test_sleigh_compile.py       # asserts all 5 variants compile cleanly
 │   ├── test_decode_coverage.py      # tests the coverage tooling
-│   └── corpus/                      # test binaries for regression (TBD; populated in M2)
+│   ├── test_packet_atomic.py        # shadow-register / packet-commit checks
+│   ├── test_llvm_objdump_validation.py   # weak form: corpus vs llvm-objdump only
+│   ├── test_ghidra_decode_validation.py  # strong form: grammar vs llvm-objdump (xfail)
+│   └── corpus/                      # .s sources and assembled .o objects
 ├── PLAN.md                          # M1-M5 milestone roadmap
+├── PROVENANCE.md                    # validation status
 └── build.gradle, ghidra.gradle, settings.gradle, extension.properties
 ```
 
@@ -180,8 +193,8 @@ $GHIDRA_INSTALL_DIR/support/sleigh -a data/languages
 
 For now, import as **raw binary** and pick the appropriate
 `Hexagon:LE:32:V<rev>` language manually. Real Hexagon firmware is ELF with
-`e_machine = EM_QDSP6 = 164` — auto-detection is planned (see
-`HexagonLoader.java` TODOs). Snapdragon DSP `.so` and `.mbn` images sometimes
+`e_machine = EM_QDSP6 = 164`; auto-detection is planned but there is no
+loader yet. Snapdragon DSP `.so` and `.mbn` images sometimes
 wrap the ELF in a Qualcomm signing header that needs to be peeled first.
 
 ## Canonical sources

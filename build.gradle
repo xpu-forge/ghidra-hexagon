@@ -3,9 +3,12 @@
 //
 // Usage:
 //   export GHIDRA_INSTALL_DIR=/path/to/ghidra_12.0.4_PUBLIC
+//   $GHIDRA_INSTALL_DIR/support/sleigh -a data/languages
 //   gradle buildExtension
 //
 // The output ZIP can be installed via File > Install Extensions in Ghidra.
+// Compile the .slaspec files first: the zip ships whatever .sla files are
+// present in data/languages, and Ghidra cannot load a language without one.
 
 apply from: new File(buildscript.sourceFile.parentFile, "ghidra.gradle").getCanonicalPath()
 
@@ -16,5 +19,26 @@ jar {
             'Specification-Version': project.ext.ghidra_version,
             'Specification-Vendor': 'Ghidra'
         )
+    }
+}
+
+// Ghidra's buildExtension task copies the whole project directory into the
+// zip, minus a short exclude list. Keep only what an installed extension
+// needs; tests, docs, CI files, helper scripts and anything else that happens
+// to sit in the checkout (such as an unpacked Ghidra) stay out.
+def extensionPayload = [
+    'data', 'lib',
+    'extension.properties', 'Module.manifest',
+    'LICENSE', 'README.md', 'PROVENANCE.md',
+] as Set
+
+buildExtension {
+    includeEmptyDirs = false
+    eachFile { details ->
+        def segments = details.relativePath.segments
+        // segments[0] is the extension's top-level folder inside the zip.
+        if (segments.length < 2 || !extensionPayload.contains(segments[1])) {
+            details.exclude()
+        }
     }
 }
