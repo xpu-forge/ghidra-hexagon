@@ -10,14 +10,12 @@ HMX matrix extensions, V66-V75). It processes untrusted binary input
 ## Risk Categories
 
 ### Input Processing (Low Risk)
-- **ELF parsing**: Custom raw-binary loader reads ELF headers and section
-  data via Ghidra's built-in ELF support (`EM_QDSP6 == 164`). All reads
-  are bounds-checked. Malformed files produce error messages, not crashes.
+- **ELF parsing**: no custom loader; ELF files (`EM_QDSP6 == 164`) are
+  imported with Ghidra's own ELF loader, which does the bounds checks.
 - **MBN unwrapping**: Snapdragon DSP `.mbn` images sometimes carry a
   Qualcomm signing header that must be peeled off before the inner ELF
   is loaded. The current scaffold expects the user to do this externally
-  (`mbn-tools`); when in-loader support is added it will reuse the same
-  bounds-checked parsing pattern.
+  (`mbn-tools`).
 - **Instruction decoding**: SLEIGH-based decoding is sandboxed within
   Ghidra's framework. Unknown opcodes produce "UNKNOWN" placeholders;
   the `unk_slot` constructor in `hexagon_misc.sinc` guarantees the
@@ -51,10 +49,9 @@ HMX matrix extensions, V66-V75). It processes untrusted binary input
 
 1. All ELF section reads check bounds before accessing byte arrays
    (handled by Ghidra's built-in ELF parser).
-2. String table reads terminate at NUL bytes with length limits.
-3. `unk_slot` catch-all constructor prevents disassembler aborts on
+2. `unk_slot` catch-all constructor prevents disassembler aborts on
    unrecognized parse bits.
-4. Ghidra's JVM sandbox provides memory safety guarantees.
-5. Documentation explicitly flags the packet-atomic-write limitation
+3. Ghidra's JVM sandbox provides memory safety guarantees.
+4. Documentation explicitly flags the packet-atomic-write limitation
    in `README.md` and `DEVELOPMENT.md` so users do not over-trust the
    decompiler output for multi-write packets.
